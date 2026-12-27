@@ -1,0 +1,8 @@
+node_modules/
+dist/
+web/
+*.jsonl
+*.log
+.env*
+coverage/
+*.tsbuildinfo
