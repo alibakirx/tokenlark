@@ -207,8 +207,8 @@ export const MESSAGES: Record<Lang, Messages> = {
       checkQuotaShort: 'Ready to check',
     },
     banners: {
-      demoTitle: 'Exploring with sample demo data',
-      demoBody: 'Preview all Codex, Claude, and Antigravity charts first. Clear it in one click to switch to your real local usage.',
+      demoTitle: 'Demo mode',
+      demoBody: 'The charts show sample data. Your local records haven’t been loaded.',
       partialTitle: 'Source scan completed with partial or missing data',
       partialSkipped: (count) => `${count.toLocaleString('en-US')} skipped`,
     },
@@ -380,8 +380,8 @@ export const MESSAGES: Record<Lang, Messages> = {
       checkQuotaShort: 'Sorgulamaya hazır',
     },
     banners: {
-      demoTitle: 'Örnek demo verisiyle önizleme yapıyorsunuz',
-      demoBody: 'Codex, Claude ve Antigravity grafiklerini inceleyin. Tek tıkla temizleyip gerçek yerel verilerinize geçin.',
+      demoTitle: 'Demo modu',
+      demoBody: 'Grafiklerde örnek veriler gösteriliyor. Yerel kayıtların henüz yüklenmedi.',
       partialTitle: 'Kaynak taraması kısmi veya eksik tamamlandı',
       partialSkipped: (count) => `${count.toLocaleString('tr-TR')} kayıt atlandı`,
     },

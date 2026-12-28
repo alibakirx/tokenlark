@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useId, useEffect, useRef, useState } from 'react';
 import type { Source } from '../contract.js';
 import {
   formatLocalDayShort,
@@ -416,6 +416,7 @@ export function CumulativePaceChart({ daily, lang, t }: CumulativePaceChartProps
   const stepPath = stepSegments.join('');
   const lastX = series.length === 1 ? width - padX : xAt(Math.max(0, series.length - 1));
   const lastY = series.length ? yAt(series[series.length - 1].cumulative) : yBase;
+  const washId = useId();
   const washPath = stepPath ? `${stepPath}L${lastX} ${yBase}Z` : '';
 
   const hovered = hoverIdx !== null ? series[hoverIdx] : null;
@@ -441,7 +442,13 @@ export function CumulativePaceChart({ daily, lang, t }: CumulativePaceChartProps
           setHoverIdx(idx);
         }}
       >
-        {washPath && <path className="wash" d={washPath} />}
+        <defs>
+          <linearGradient id={washId} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="var(--on-accent)" />
+            <stop offset="1" stopColor="var(--on-accent)" stopOpacity="0.06" />
+          </linearGradient>
+        </defs>
+        {washPath && <path className="wash" fill={`url(#${washId})`} d={washPath} />}
         {stepPath && <path className="step" pathLength={1} d={stepPath} />}
         <line className="ground" x1={padX} x2={width - padX} y1={yBase} y2={yBase} />
         {series.length > 0 && <circle className="dot" cx={lastX} cy={lastY} r={4.5} />}
