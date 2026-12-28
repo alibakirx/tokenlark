@@ -1,9 +1,11 @@
+import {queryQuota} from './antigravity.js'
 import {createServer, type RequestListener} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {extname} from 'node:path'
 import {report} from './core/report.js'
 const types:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.woff2':'font/woff2','.ico':'image/x-icon'}
 export function app(dev?:RequestListener){
+  let quota:ReturnType<typeof queryQuota>|undefined
   const pending=new Map<string,ReturnType<typeof report>>()
   return createServer(async(req,res)=>{
     const host='127.0.0.1:'+req.socket.localPort
@@ -13,6 +15,16 @@ export function app(dev?:RequestListener){
     res.setHeader('X-Frame-Options','DENY')
     if(req.headers.host!==host||req.headers.origin && req.headers.origin!=='http://'+host||
       req.headers['sec-fetch-site']==='cross-site') return fail(403)
+    if(req.url==='/api/antigravity'){
+      if(req.method!=='POST'||req.headers.origin!=='http://'+host||req.headers['x-tokenlark']!=='quota') return fail(403)
+      try{
+        quota??=queryQuota().finally(()=>{quota=undefined})
+        const rows=await quota
+        res.setHeader('Content-Type','application/json')
+        res.end(JSON.stringify(rows))
+      }catch{fail(503)}
+      return
+    }
     if(req.method!=='GET') return fail(405)
     try{
       const {pathname,searchParams:q}=new URL(req.url||'/', 'http://'+host)

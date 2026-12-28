@@ -57,6 +57,18 @@ function roundedTopPath(x: number, yTop: number, w: number, yBottom: number, r: 
   return `M${x} ${yBottom}V${yTop + rad}q0 ${-rad} ${rad} ${-rad}H${x + w - rad}q${rad} 0 ${rad} ${rad}V${yBottom}Z`;
 }
 
+function smoothLinePath(points: { x: number; y: number }[]): string {
+  if (!points.length) return '';
+  let d = `M${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1];
+    const cur = points[i];
+    const mx = (prev.x + cur.x) / 2;
+    d += `C${mx} ${prev.y} ${mx} ${cur.y} ${cur.x} ${cur.y}`;
+  }
+  return d;
+}
+
 function niceUpperBound(maxValue: number): number {
   if (maxValue <= 0) return 3000;
   const rawStep = maxValue / 3;
@@ -69,7 +81,7 @@ function niceUpperBound(maxValue: number): number {
 
 interface DailyUsageChartProps {
   daily: DailyPoint[];
-  activeSource: Source | null;
+  visibleSources: Source[];
   activeDay: string | null;
   onSelectDay?: (date: string) => void;
   lang: Lang;
@@ -78,13 +90,13 @@ interface DailyUsageChartProps {
 
 export function DailyUsageChart({
   daily,
-  activeSource,
+  visibleSources,
   activeDay,
   onSelectDay,
   lang,
   t,
 }: DailyUsageChartProps) {
-  const [containerRef, { width, height }] = useContainerSize(220, 185);
+  const [containerRef, { width, height }] = useContainerSize(220, 190);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const padL = 46;
@@ -95,11 +107,7 @@ export function DailyUsageChart({
   const plotH = Math.max(80, height - padT - padB);
   const yBase = padT + plotH;
 
-  const peak = daily.reduce((acc, d) => {
-    const v = activeSource ? d.bySource[activeSource] : d.total;
-    return v > acc ? v : acc;
-  }, 0);
-
+  const peak = daily.reduce((acc, d) => (d.total > acc ? d.total : acc), 0);
   const maxVal = niceUpperBound(peak);
   const ticks = [0, Math.round(maxVal / 3), Math.round((maxVal * 2) / 3), maxVal];
   const yPos = (val: number) => yBase - (val / maxVal) * plotH;
@@ -107,12 +115,10 @@ export function DailyUsageChart({
   const count = Math.max(1, daily.length);
   const step = plotW / count;
   const barW = Math.max(16, Math.min(44, step * 0.52));
-  const sourcesOrder: Source[] = activeSource ? [activeSource] : ['codex', 'claude'];
 
   const hovered = hoverIdx !== null ? daily[hoverIdx] : null;
   const hoverX = hoverIdx !== null ? padL + step * hoverIdx + step / 2 : 0;
-  const hoverVal = hovered ? (activeSource ? hovered.bySource[activeSource] : hovered.total) : 0;
-  const hoverY = hovered ? Math.min(yBase - 64, Math.max(8, yPos(hoverVal) - 22)) : 0;
+  const hoverY = hovered ? Math.min(yBase - 64, Math.max(8, yPos(hovered.total) - 22)) : 0;
   const tipLeft = hoverX > width * 0.56;
 
   return (
@@ -133,16 +139,15 @@ export function DailyUsageChart({
         {daily.map((d, idx) => {
           const cx = padL + step * idx + step / 2;
           const bx = cx - barW / 2;
-          const valMain = activeSource ? d.bySource[activeSource] : d.total;
           const isSelected = activeDay === d.date;
           const shortLabel = formatLocalDayShort(d.date, lang);
           const weekday = formatLocalWeekday(d.date, lang);
           const ariaLabel = d.hasRecords
-            ? `${shortLabel} (${weekday}): ${formatTokens(valMain, lang)} ${t.overview.tokensUnit}`
+            ? `${shortLabel} (${weekday}): ${formatTokens(d.total, lang)} ${t.overview.tokensUnit}`
             : `${shortLabel} (${weekday}): ${t.overview.noRecordsOnDay}`;
 
           let curY = yBase;
-          const activeSegs = sourcesOrder.filter((s) => d.bySource[s] > 0);
+          const activeSegs = visibleSources.filter((s) => d.bySource[s] > 0);
           const bandW = Math.min(step * 0.88, barW * 1.75);
 
           return (
@@ -168,39 +173,33 @@ export function DailyUsageChart({
               <rect className="band" x={cx - bandW / 2} y={4} width={bandW} height={height - 4} rx={9} />
               <rect x={padL + step * idx} y={0} width={step} height={height} fill="transparent" />
 
-              {!d.hasRecords || valMain === 0 ? (
+              {!d.hasRecords || d.total === 0 ? (
                 <>
-                  <rect
-                    className="empty-slot"
-                    x={bx}
-                    y={yBase - 14}
-                    width={barW}
-                    height={14}
-                    rx={4}
-                  />
+                  <rect className="empty-slot" x={bx} y={yBase - 14} width={barW} height={14} rx={4} />
                   <text className="empty-slot-label" x={cx} y={yBase - 20} textAnchor="middle">
                     —
                   </text>
                 </>
               ) : (
-                activeSegs.map((src, sIdx) => {
-                  const amt = d.bySource[src];
-                  const segH = (amt / maxVal) * plotH;
-                  const gap = sIdx > 0 ? 2 : 0;
-                  const topY = curY - segH;
-                  const drawBottom = curY - gap;
-                  curY = topY;
-                  if (drawBottom <= topY + 0.5) return null;
-                  const isTop = sIdx === activeSegs.length - 1;
-                  return (
-                    <path
-                      key={src}
-                      className="block"
-                      fill={SOURCE_COLORS[src]}
-                      d={roundedTopPath(bx, topY, barW, drawBottom, isTop ? 5 : 0)}
-                    />
-                  );
-                })
+                <g className="bar-anim" style={{ '--i': idx } as React.CSSProperties}>
+                  {activeSegs.map((src, sIdx) => {
+                    const amt = d.bySource[src];
+                    const segH = (amt / maxVal) * plotH;
+                    const gap = sIdx > 0 ? 2 : 0;
+                    const topY = curY - segH;
+                    const drawBottom = curY - gap;
+                    curY = topY;
+                    if (drawBottom <= topY + 0.5) return null;
+                    const isTop = sIdx === activeSegs.length - 1;
+                    return (
+                      <path
+                        key={src}
+                        fill={SOURCE_COLORS[src]}
+                        d={roundedTopPath(bx, topY, barW, drawBottom, isTop ? 5 : 0)}
+                      />
+                    );
+                  })}
+                </g>
               )}
 
               <text className="name" x={cx} y={height - 8} textAnchor="middle">
@@ -228,14 +227,14 @@ export function DailyUsageChart({
               </p>
             ) : (
               <>
-                {sourcesOrder.map((src) => (
+                {visibleSources.map((src) => (
                   <p key={src}>
                     <i style={{ background: SOURCE_COLORS[src] }} />
                     <span>{SOURCE_LABELS[src]}</span>
                     <em>{formatTokens(hovered.bySource[src], lang)}</em>
                   </p>
                 ))}
-                {!activeSource && (
+                {visibleSources.length > 1 && (
                   <p className="total">
                     <span>{t.chart.total}</span>
                     <em>{formatTokens(hovered.total, lang)}</em>
@@ -243,6 +242,129 @@ export function DailyUsageChart({
                 )}
               </>
             )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface CumulativeMultiLineProps {
+  daily: DailyPoint[];
+  visibleSources: Source[];
+  lang: Lang;
+  t: Messages;
+}
+
+export function CumulativeMultiLineChart({ daily, visibleSources, lang, t }: CumulativeMultiLineProps) {
+  const [containerRef, { width, height }] = useContainerSize(220, 190);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const padL = 46;
+  const padR = 14;
+  const padT = 14;
+  const padB = 30;
+  const plotW = Math.max(100, width - padL - padR);
+  const plotH = Math.max(80, height - padT - padB);
+  const yBase = padT + plotH;
+
+  const series = visibleSources.map((src) => {
+    let run = 0;
+    const values = daily.map((d) => {
+      run += d.bySource[src];
+      return run;
+    });
+    return { id: src, label: SOURCE_LABELS[src], color: SOURCE_COLORS[src], values };
+  });
+
+  const peak = series.reduce((acc, s) => {
+    const last = s.values[s.values.length - 1] ?? 0;
+    return last > acc ? last : acc;
+  }, 0);
+
+  const maxVal = niceUpperBound(peak);
+  const ticks = [0, Math.round(maxVal / 3), Math.round((maxVal * 2) / 3), maxVal];
+  const denom = Math.max(1, daily.length - 1);
+  const xAt = (idx: number) => (daily.length === 1 ? padL + plotW / 2 : padL + (idx / denom) * plotW);
+  const yAt = (v: number) => yBase - (v / maxVal) * plotH;
+
+  const hoverX = hoverIdx !== null ? xAt(hoverIdx) : 0;
+  const tipLeft = hoverX > width * 0.56;
+
+  return (
+    <div className="chart" ref={containerRef}>
+      <svg
+        width={width}
+        height={height}
+        className="lines"
+        role="img"
+        aria-label={t.chart.multiLineAria}
+        onMouseLeave={() => setHoverIdx(null)}
+        onMouseMove={(e) => {
+          if (!daily.length) return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const ratio = Math.max(0, Math.min(1, (mx - padL) / plotW));
+          const idx = Math.min(daily.length - 1, Math.max(0, Math.round(ratio * (daily.length - 1))));
+          setHoverIdx(idx);
+        }}
+      >
+        {ticks.map((tv) => {
+          const ty = yAt(tv);
+          return (
+            <g className="tick-line" key={tv}>
+              <line x1={padL} x2={width - padR} y1={ty} y2={ty} />
+              <text x={padL - 8} y={ty} dy="0.32em" textAnchor="end">
+                {formatTokensCompact(tv, lang)}
+              </text>
+            </g>
+          );
+        })}
+
+        {daily.map((d, idx) => (
+          <text key={d.date} x={xAt(idx)} y={height - 8} textAnchor="middle">
+            {width < 420 && daily.length > 1
+              ? formatLocalWeekday(d.date, lang)
+              : formatLocalDayShort(d.date, lang)}
+          </text>
+        ))}
+
+        {series.map((s) => {
+          const pts = s.values.map((v, i) => ({ x: xAt(i), y: yAt(v) }));
+          const dLine = smoothLinePath(pts);
+          const last = pts[pts.length - 1];
+          const first = pts[0];
+          const dWash = pts.length > 1 ? `${dLine}L${last.x} ${yBase}L${first.x} ${yBase}Z` : '';
+          return (
+            <g key={s.id} style={{ '--c': s.color } as React.CSSProperties}>
+              {dWash && <path className="area-wash" d={dWash} />}
+              {dLine && <path className="stroke" pathLength={1} d={dLine} />}
+              {last && <circle className="dot" cx={last.x} cy={last.y} r={5} />}
+            </g>
+          );
+        })}
+
+        {hoverIdx !== null && <line className="cross" x1={hoverX} x2={hoverX} y1={padT} y2={yBase} />}
+      </svg>
+
+      {hoverIdx !== null && daily[hoverIdx] && (
+        <div
+          className="tip"
+          style={{
+            transform: `translate(${Math.max(8, Math.min(width - 8, hoverX + (tipLeft ? -12 : 12)))}px, 18px)`,
+          }}
+        >
+          <div data-left={tipLeft ? '' : undefined}>
+            <b>
+              {formatLocalDayShort(daily[hoverIdx].date, lang)} · {t.chart.cumulative}
+            </b>
+            {series.map((s) => (
+              <p key={s.id}>
+                <i style={{ background: s.color }} />
+                <span>{s.label}</span>
+                <em>{formatTokens(s.values[hoverIdx] ?? 0, lang)}</em>
+              </p>
+            ))}
           </div>
         </div>
       )}
@@ -320,13 +442,10 @@ export function CumulativePaceChart({ daily, lang, t }: CumulativePaceChartProps
         }}
       >
         {washPath && <path className="wash" d={washPath} />}
-        {stepPath && <path className="step" d={stepPath} />}
+        {stepPath && <path className="step" pathLength={1} d={stepPath} />}
         <line className="ground" x1={padX} x2={width - padX} y1={yBase} y2={yBase} />
         {series.length > 0 && <circle className="dot" cx={lastX} cy={lastY} r={4.5} />}
-
-        {hovered && (
-          <line className="cross" x1={hoverX} x2={hoverX} y1={padT} y2={yBase} />
-        )}
+        {hovered && <line className="cross" x1={hoverX} x2={hoverX} y1={padT} y2={yBase} />}
 
         {series.length > 0 && (
           <text x={padX} y={height - 4}>
@@ -368,8 +487,6 @@ interface SourceDonutProps {
   segments: { id: Source; label: string; color: string; tokens: number }[];
   centerValue: string;
   centerCaption: string;
-  activeSource: Source | null;
-  onSelectSource: (source: Source | null) => void;
   lang: Lang;
   t: Messages;
 }
@@ -378,8 +495,6 @@ export function SourceDonutChart({
   segments,
   centerValue,
   centerCaption,
-  activeSource,
-  onSelectSource,
   lang,
   t,
 }: SourceDonutProps) {
@@ -400,7 +515,7 @@ export function SourceDonutChart({
 
   return (
     <div className="donut">
-      <svg viewBox="0 0 160 160" role="group" aria-label={t.chart.donutAria}>
+      <svg viewBox="0 0 160 160" role="img" aria-label={t.chart.donutAria}>
         {total <= 0 ? (
           <circle
             cx={cx}
@@ -418,16 +533,7 @@ export function SourceDonutChart({
             fill="none"
             stroke={nonZero[0].color}
             strokeWidth={outerR - innerR}
-            role="button"
-            tabIndex={0}
             aria-label={`${nonZero[0].label}: ${formatTokens(nonZero[0].tokens, lang)}`}
-            onClick={() => onSelectSource(activeSource === nonZero[0].id ? null : nonZero[0].id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelectSource(activeSource === nonZero[0].id ? null : nonZero[0].id);
-              }
-            }}
           />
         ) : (
           segments.map((seg) => {
@@ -445,25 +551,7 @@ export function SourceDonutChart({
             const p4 = polar(innerR, startA);
             const d = `M${p1.x} ${p1.y}A${outerR} ${outerR} 0 ${large} 1 ${p2.x} ${p2.y}L${p3.x} ${p3.y}A${innerR} ${innerR} 0 ${large} 0 ${p4.x} ${p4.y}Z`;
 
-            return (
-              <path
-                key={seg.id}
-                d={d}
-                fill={seg.color}
-                data-faint={activeSource && activeSource !== seg.id ? '' : undefined}
-                role="button"
-                tabIndex={0}
-                aria-pressed={activeSource === seg.id}
-                aria-label={`${seg.label}: ${formatTokens(seg.tokens, lang)} ${t.overview.tokensUnit}`}
-                onClick={() => onSelectSource(activeSource === seg.id ? null : seg.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectSource(activeSource === seg.id ? null : seg.id);
-                  }
-                }}
-              />
-            );
+            return <path key={seg.id} d={d} fill={seg.color} />;
           })
         )}
       </svg>
@@ -483,7 +571,12 @@ export function SparkBars({ values }: { values: number[] }) {
         <i
           key={i}
           data-none={v <= 0 ? 'true' : undefined}
-          style={{ height: v > 0 ? `${Math.max(18, Math.round((v / peak) * 100))}%` : '3px' }}
+          style={
+            {
+              height: v > 0 ? `${Math.max(18, Math.round((v / peak) * 100))}%` : '3px',
+              '--n': i,
+            } as React.CSSProperties
+          }
         />
       ))}
     </span>

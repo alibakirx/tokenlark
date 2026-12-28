@@ -1,30 +1,27 @@
 import type { Source } from '../contract.js';
 
-export type ThemeId = 'marigold' | 'emerald' | 'brick' | 'plum';
+export type ToolId = Source | 'antigravity';
 
-export interface ThemeSwatch {
-  id: ThemeId;
-  accent: string;
-  onAccent: string;
-}
+export const ALL_TOOLS: ToolId[] = ['codex', 'claude', 'antigravity'];
 
-export const THEME_SWATCHES: ThemeSwatch[] = [
-  { id: 'marigold', accent: '#eda41f', onAccent: '#2b2012' },
-  { id: 'emerald', accent: '#2f8a63', onAccent: '#fdf7e9' },
-  { id: 'brick', accent: '#c4512d', onAccent: '#fdf7e9' },
-  { id: 'plum', accent: '#8a3f6b', onAccent: '#fdf7e9' },
-];
-
-export const SOURCE_COLORS: Record<Source, string> = {
+export const TOOL_COLORS: Record<ToolId, string> = {
   codex: '#2f8a63',
   claude: '#c4512d',
+  antigravity: '#eda41f',
+};
+
+export const TOOL_LABELS: Record<ToolId, string> = {
+  codex: 'Codex',
+  claude: 'Claude',
+  antigravity: 'Antigravity',
+};
+
+export const SOURCE_COLORS: Record<Source, string> = {
+  codex: TOOL_COLORS.codex,
+  claude: TOOL_COLORS.claude,
 };
 
 export const SOURCE_LABELS: Record<Source, string> = {
-  codex: 'Codex',
-  claude: 'Claude',
+  codex: TOOL_LABELS.codex,
+  claude: TOOL_LABELS.claude,
 };
-
-export function getThemeSwatch(id: ThemeId): ThemeSwatch {
-  return THEME_SWATCHES.find((t) => t.id === id) ?? THEME_SWATCHES[0];
-}

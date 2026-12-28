@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Report, Source } from '../contract.js';
 import {
+  CumulativeMultiLineChart,
   CumulativePaceChart,
   DailyUsageChart,
   SourceDonutChart,
@@ -13,37 +14,48 @@ import {
   formatLocalDayShort,
   formatLocalTimeOnly,
   formatTokens,
+  formatTokensCompact,
   MESSAGES,
-  sourceDisplayName,
   type Lang,
 } from './i18n.js';
-import { getThemeSwatch, SOURCE_COLORS, SOURCE_LABELS, THEME_SWATCHES, type ThemeId } from './themes.js';
+import { Quota } from './Quota.js';
+import { ALL_TOOLS, SOURCE_COLORS, SOURCE_LABELS, TOOL_COLORS, TOOL_LABELS, type ToolId } from './themes.js';
 
 type PageId = 'overview' | 'projects' | 'records' | 'settings';
+type ChartView = 'daily' | 'cumulative';
 type SortKey = 'date' | 'source' | 'project' | 'model' | 'tokens';
 type SortDir = 'asc' | 'desc';
 
 interface UiPrefs {
   lang: Lang;
-  themeId: ThemeId;
   narrow: boolean;
   animations: boolean;
+  selectedTools: Record<ToolId, boolean>;
 }
 
-const PREFS_KEY = 'ai_usage_tracker_ui_prefs_v1';
+const PREFS_KEY = 'tokenlark_ui_prefs_v2';
+const DEMO_CLEARED_KEY = 'tokenlark_demo_cleared_v1';
 
 const ICONS = {
   overview: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
   projects: 'M3.5 7.5h6l2 2.5h9v10h-17z',
   records: 'M4 6h16M4 12h16M4 18h10',
-  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4ZM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z',
+  settings:
+    'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4ZM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z',
   refresh: 'M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5',
   sidebar: 'M4 5h16v14H4zM9 5v14',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM15.3 15.3 20 20',
   download: 'M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14',
   check: 'm5 12.5 4.5 4.5L19 7.5',
-  alert: 'M12 9v4m0 3.5h.01M10.3 4.6 2.8 18a1.8 1.8 0 0 0 1.6 2.7h15.2a1.8 1.8 0 0 0 1.6-2.7L13.7 4.6a1.9 1.9 0 0 0-3.4 0Z',
+  trash: 'M5 7h14M9 7V5h6v2m-8 0 1 12h8l1-12',
+  alert:
+    'M12 9v4m0 3.5h.01M10.3 4.6 2.8 18a1.8 1.8 0 0 0 1.6 2.7h15.2a1.8 1.8 0 0 0 1.6-2.7L13.7 4.6a1.9 1.9 0 0 0-3.4 0Z',
+  codex: 'm8 9-3 3 3 3m8-6 3 3-3 3M13.5 7l-3 10',
+  claude: 'M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11',
+  antigravity: 'M12 4 5 20l7-3.5L19 20Z',
 };
+
+const MODEL_METER_COLORS = ['#5b4526', '#8a6d3f', '#b8965c', '#dcc18c', '#eda41f'];
 
 function Icon({ d, size = 18, className = '' }: { d: string; size?: number; className?: string }) {
   return (
@@ -59,8 +71,22 @@ function Icon({ d, size = 18, className = '' }: { d: string; size?: number; clas
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={d} />
+      <path d={d} pathLength={1} />
     </svg>
+  );
+}
+
+function Words({ text }: { text: string }) {
+  const parts = text.split(' ');
+  return (
+    <>
+      {parts.map((w, idx) => (
+        <span className="word" key={`${w}-${idx}`} aria-hidden="true">
+          <span style={{ animationDelay: `${(idx * 0.04).toFixed(3)}s` }}>{w}</span>
+          {idx < parts.length - 1 ? ' ' : ''}
+        </span>
+      ))}
+    </>
   );
 }
 
@@ -101,28 +127,94 @@ function RollingNumber({ value }: { value: string }) {
   );
 }
 
+interface SlidingTabsProps<T extends string | number> {
+  ariaLabel: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}
+
+function SlidingTabs<T extends string | number>({
+  ariaLabel,
+  value,
+  options,
+  onChange,
+}: SlidingTabsProps<T>) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const indRef = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const ind = indRef.current;
+    if (!wrap || !ind) return;
+    const position = () => {
+      const sel = wrap.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+      if (!sel) return;
+      ind.style.left = `${sel.offsetLeft}px`;
+      ind.style.width = `${sel.offsetWidth}px`;
+    };
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [value, options]);
+
+  return (
+    <div className="tabs" role="tablist" aria-label={ariaLabel} ref={wrapRef}>
+      <i className="tab-indicator" ref={indRef} aria-hidden="true" />
+      {options.map((opt) => (
+        <button
+          key={String(opt.value)}
+          type="button"
+          role="tab"
+          aria-selected={value === opt.value}
+          onClick={() => onChange(opt.value)}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function loadPrefs(): UiPrefs {
   const defaults: UiPrefs = {
-    lang: 'tr',
-    themeId: 'marigold',
+    lang: 'en',
     narrow: false,
     animations: true,
+    selectedTools: { codex: true, claude: true, antigravity: true },
   };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<UiPrefs>;
+    const sel = parsed.selectedTools;
+    const nextSel: Record<ToolId, boolean> = {
+      codex: sel?.codex !== false,
+      claude: sel?.claude !== false,
+      antigravity: sel?.antigravity !== false,
+    };
+    if (!nextSel.codex && !nextSel.claude && !nextSel.antigravity) {
+      nextSel.codex = true;
+    }
     return {
-      lang: parsed.lang === 'en' ? 'en' : 'tr',
-      themeId:
-        parsed.themeId === 'emerald' || parsed.themeId === 'brick' || parsed.themeId === 'plum'
-          ? parsed.themeId
-          : 'marigold',
+      lang: parsed.lang === 'tr' ? 'tr' : 'en',
       narrow: Boolean(parsed.narrow),
       animations: parsed.animations !== false,
+      selectedTools: nextSel,
     };
   } catch {
     return defaults;
+  }
+}
+
+function resolveInitialMode(): Report['mode'] {
+  const urlMode = new URLSearchParams(window.location.search).get('mode');
+  if (urlMode === 'demo') return 'demo';
+  if (urlMode === 'local') return 'local';
+  try {
+    return localStorage.getItem(DEMO_CLEARED_KEY) === '1' ? 'local' : 'demo';
+  } catch {
+    return 'demo';
   }
 }
 
@@ -162,22 +254,23 @@ export function App() {
   const [prefs, setPrefs] = useState<UiPrefs>(loadPrefs);
   const [page, setPage] = useState<PageId>('overview');
   const [days, setDays] = useState<Report['days']>(7);
-  const [initialMode] = useState<Report['mode']>(() => new URLSearchParams(window.location.search).get('mode') === 'demo' ? 'demo' : 'local');
-  const [mode, setMode] = useState<Report['mode']>(initialMode);
+  const [chartView, setChartView] = useState<ChartView>('daily');
+  const [mode, setMode] = useState<Report['mode']>(resolveInitialMode);
 
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorKind, setErrorKind] = useState<'network' | 'http' | 'invalid' | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [quotaCount, setQuotaCount] = useState<number>(mode === 'demo' ? 4 : 0);
 
-  // Interactive filters (reset on mode switch)
-  const [filterSource, setFilterSource] = useState<Source | null>(null);
+  // Interactive drill-down filters
   const [filterDay, setFilterDay] = useState<string | null>(null);
   const [filterProject, setFilterProject] = useState<string | null>(null);
   const [filterModel, setFilterModel] = useState<string | null>(null);
+  const [toolHintShown, setToolHintShown] = useState(false);
 
-  // Projects & Records view local controls
+  // Projects & Records view controls
   const [projectSearch, setProjectSearch] = useState('');
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [recordsSearch, setRecordsSearch] = useState('');
@@ -195,13 +288,19 @@ export function App() {
   const reqIdRef = useRef<number>(0);
 
   const t = MESSAGES[prefs.lang];
+  const { selectedTools } = prefs;
 
-  // Persist prefs & apply CSS theme variables
+  const visibleTokenSources: Source[] = useMemo(() => {
+    const out: Source[] = [];
+    if (selectedTools.codex) out.push('codex');
+    if (selectedTools.claude) out.push('claude');
+    return out;
+  }, [selectedTools.codex, selectedTools.claude]);
+
+  const activeToolCount = ALL_TOOLS.filter((id) => selectedTools[id]).length;
+
   useEffect(() => {
-    const sw = getThemeSwatch(prefs.themeId);
     const root = document.documentElement;
-    root.style.setProperty('--accent', sw.accent);
-    root.style.setProperty('--on-accent', sw.onAccent);
     root.lang = prefs.lang;
     if (prefs.animations) root.removeAttribute('data-still');
     else root.setAttribute('data-still', '');
@@ -220,6 +319,7 @@ export function App() {
       const reqId = ++reqIdRef.current;
 
       if (clearExisting) {
+        setRefreshing(false);
         setReport(null);
         setLoading(true);
       } else {
@@ -265,25 +365,33 @@ export function App() {
     [],
   );
 
-  // Initial load on startup (mode='local', days=7)
+  // Initial load on startup
   useEffect(() => {
-    void fetchReport(7, initialMode, true);
+    void fetchReport(7, mode, true);
     return () => {
       abortRef.current?.abort();
     };
-  }, [fetchReport, initialMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const handleModeChange = (nextMode: Report['mode']) => {
-    if (nextMode === mode) return;
-    // Clear old rows & filters and cancel any in-flight request before fetching new mode
+  /** One-click permanent clear of initial Demo onboarding data -> switches cleanly to local. */
+  const handleClearDemo = () => {
     abortRef.current?.abort();
-    setMode(nextMode);
-    setFilterSource(null);
+    try {
+      localStorage.setItem(DEMO_CLEARED_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    if (window.location.search.includes('mode=demo')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    setMode('local');
+    setQuotaCount(0);
     setFilterDay(null);
     setFilterProject(null);
     setFilterModel(null);
     setSelectedProject(null);
-    void fetchReport(days, nextMode, true);
+    void fetchReport(days, 'local', true);
   };
 
   const handleDaysChange = (nextDays: Report['days']) => {
@@ -298,7 +406,28 @@ export function App() {
     void fetchReport(days, mode, report === null);
   };
 
-  // Global keyboard shortcut Ctrl+B / Cmd+B to toggle narrow sidebar
+  const toggleTool = (tool: ToolId) => {
+    const currentlyOn = selectedTools[tool];
+    if (currentlyOn && activeToolCount <= 1) {
+      setToolHintShown(true);
+      setTimeout(() => setToolHintShown(false), 2400);
+      return;
+    }
+    setToolHintShown(false);
+    setFilterDay(null);
+    setFilterProject(null);
+    setFilterModel(null);
+    setRecordsSource('all');
+    setPrefs((p) => ({
+      ...p,
+      selectedTools: {
+        ...p.selectedTools,
+        [tool]: !p.selectedTools[tool],
+      },
+    }));
+  };
+
+  // Global keyboard shortcut Ctrl+B / Cmd+B
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
@@ -310,6 +439,27 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  /* Filter report rows & sources strictly by selected tools (Codex / Claude) */
+  const rawSourceTotals = useMemo(() => {
+    const acc: Record<Source, number> = { codex: 0, claude: 0 };
+    if (report) {
+      for (const row of report.rows) {
+        acc[row.source] += row.tokens;
+      }
+    }
+    return acc;
+  }, [report]);
+
+  const visibleRows = useMemo(() => {
+    if (!report) return [];
+    return report.rows.filter((r) => selectedTools[r.source]);
+  }, [report, selectedTools]);
+
+  const visibleSourceStates = useMemo(() => {
+    if (!report) return [];
+    return report.sources.filter((s) => selectedTools[s.id]);
+  }, [report, selectedTools]);
+
   const navItems: { id: PageId; label: string; icon: string; badge?: number }[] = useMemo(
     () => [
       { id: 'overview', label: t.nav.overview, icon: ICONS.overview },
@@ -317,20 +467,20 @@ export function App() {
         id: 'projects',
         label: t.nav.projects,
         icon: ICONS.projects,
-        badge: report ? new Set(report.rows.map((r) => r.project)).size : undefined,
+        badge: report ? new Set(visibleRows.map((r) => r.project)).size : undefined,
       },
       {
         id: 'records',
         label: t.nav.records,
         icon: ICONS.records,
-        badge: report ? report.rows.length : undefined,
+        badge: report ? visibleRows.length : undefined,
       },
       { id: 'settings', label: t.nav.settings, icon: ICONS.settings },
     ],
-    [t, report],
+    [t, report, visibleRows],
   );
 
-  // Measure and animate sidebar curved cutout pill
+  // Measure and animate curved sidebar cutout pill
   useLayoutEffect(() => {
     const navEl = navRef.current;
     if (!navEl) return;
@@ -355,7 +505,7 @@ export function App() {
     return () => window.removeEventListener('resize', update);
   }, [page, navItems, prefs.narrow]);
 
-  /* Derived aggregates strictly summing row.tokens */
+  /* Derived aggregates strictly summing row.tokens for selected sources */
   const dayKeys = useMemo(
     () => buildLocalDayWindow(report?.days ?? days, report?.generatedAt),
     [report?.days, report?.generatedAt, days],
@@ -371,17 +521,15 @@ export function App() {
         hasRecords: false,
       });
     }
-    if (report) {
-      for (const row of report.rows) {
-        const entry = map.get(row.date);
-        if (!entry) continue;
-        entry.total += row.tokens;
-        entry.bySource[row.source] += row.tokens;
-        entry.hasRecords = true;
-      }
+    for (const row of visibleRows) {
+      const entry = map.get(row.date);
+      if (!entry) continue;
+      entry.total += row.tokens;
+      entry.bySource[row.source] += row.tokens;
+      entry.hasRecords = true;
     }
     return dayKeys.map((k) => map.get(k)!);
-  }, [dayKeys, report]);
+  }, [dayKeys, visibleRows]);
 
   const missingDays = useMemo(
     () => dailyPoints.filter((d) => !d.hasRecords).map((d) => d.date),
@@ -390,35 +538,31 @@ export function App() {
 
   const activeDaysCount = dailyPoints.length - missingDays.length;
 
-  const sourceTotals = useMemo(() => {
+  const visibleSourceTotals = useMemo(() => {
     const acc: Record<Source, number> = { codex: 0, claude: 0 };
-    if (report) {
-      for (const row of report.rows) {
-        acc[row.source] += row.tokens;
-      }
+    for (const row of visibleRows) {
+      acc[row.source] += row.tokens;
     }
     return acc;
-  }, [report]);
+  }, [visibleRows]);
 
-  const totalTokensAll = sourceTotals.codex + sourceTotals.claude;
+  const totalVisibleTokens = visibleSourceTotals.codex + visibleSourceTotals.claude;
 
   const filteredOverviewRows = useMemo(() => {
-    if (!report) return [];
-    return report.rows
+    return visibleRows
       .filter((row) => {
-        if (filterSource && row.source !== filterSource) return false;
         if (filterDay && row.date !== filterDay) return false;
         if (filterProject && row.project !== filterProject) return false;
         if (filterModel && row.model !== filterModel) return false;
         return true;
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.tokens - a.tokens);
-  }, [report, filterSource, filterDay, filterProject, filterModel]);
+  }, [visibleRows, filterDay, filterProject, filterModel]);
 
-  const displayedHeroTokens = useMemo(() => {
-    if (!report) return 0;
-    return filteredOverviewRows.reduce((sum, r) => sum + r.tokens, 0);
-  }, [report, filteredOverviewRows]);
+  const displayedHeroTokens = useMemo(
+    () => filteredOverviewRows.reduce((sum, r) => sum + r.tokens, 0),
+    [filteredOverviewRows],
+  );
 
   const peakDay = useMemo(() => {
     let best: DailyPoint | null = null;
@@ -431,63 +575,56 @@ export function App() {
 
   const modelBreakdown = useMemo(() => {
     const map = new Map<string, number>();
-    if (report) {
-      for (const row of report.rows) {
-        if (filterSource && row.source !== filterSource) continue;
-        if (filterDay && row.date !== filterDay) continue;
-        map.set(row.model, (map.get(row.model) ?? 0) + row.tokens);
-      }
+    for (const row of visibleRows) {
+      if (filterDay && row.date !== filterDay) continue;
+      map.set(row.model, (map.get(row.model) ?? 0) + row.tokens);
     }
     return [...map.entries()]
       .map(([model, tokens]) => ({ model, tokens }))
       .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
-  }, [report, filterSource, filterDay]);
+  }, [visibleRows, filterDay]);
 
   const projectBreakdown = useMemo(() => {
     const map = new Map<
       string,
       { project: string; tokens: number; rowCount: number; daily: Map<string, number> }
     >();
-    if (report) {
-      for (const row of report.rows) {
-        let item = map.get(row.project);
-        if (!item) {
-          item = { project: row.project, tokens: 0, rowCount: 0, daily: new Map() };
-          map.set(row.project, item);
-        }
-        item.tokens += row.tokens;
-        item.rowCount += 1;
-        item.daily.set(row.date, (item.daily.get(row.date) ?? 0) + row.tokens);
+    for (const row of visibleRows) {
+      let item = map.get(row.project);
+      if (!item) {
+        item = { project: row.project, tokens: 0, rowCount: 0, daily: new Map() };
+        map.set(row.project, item);
       }
+      item.tokens += row.tokens;
+      item.rowCount += 1;
+      item.daily.set(row.date, (item.daily.get(row.date) ?? 0) + row.tokens);
     }
     return [...map.values()].sort((a, b) => b.tokens - a.tokens || a.project.localeCompare(b.project));
-  }, [report]);
+  }, [visibleRows]);
 
-  const partialSources = useMemo(() => {
-    if (!report) return [];
-    return report.sources.filter((s) => s.status !== 'ok' || s.skipped > 0);
-  }, [report]);
+  const partialSources = useMemo(
+    () => visibleSourceStates.filter((s) => s.status !== 'ok' || s.skipped > 0),
+    [visibleSourceStates],
+  );
 
   const totalSkipped = useMemo(
-    () => (report ? report.sources.reduce((sum, s) => sum + s.skipped, 0) : 0),
-    [report],
+    () => visibleSourceStates.reduce((sum, s) => sum + s.skipped, 0),
+    [visibleSourceStates],
   );
 
   const okSourceCount = useMemo(
-    () => (report ? report.sources.filter((s) => s.status === 'ok').length : 0),
-    [report],
+    () => visibleSourceStates.filter((s) => s.status === 'ok').length,
+    [visibleSourceStates],
   );
 
-  const hasOverviewFilters = Boolean(filterSource || filterDay || filterProject || filterModel);
+  const hasOverviewFilters = Boolean(filterDay || filterProject || filterModel);
 
   const clearOverviewFilters = () => {
-    setFilterSource(null);
     setFilterDay(null);
     setFilterProject(null);
     setFilterModel(null);
   };
 
-  /* Error message helper */
   const errorMessage = useMemo(() => {
     if (errorKind === 'http' && errorStatus !== null) return t.states.errorHttp(errorStatus);
     if (errorKind === 'invalid') return t.states.errorInvalid;
@@ -496,9 +633,8 @@ export function App() {
 
   /* Records view filtered & sorted */
   const recordsFiltered = useMemo(() => {
-    if (!report) return [];
     const q = recordsSearch.trim().toLowerCase();
-    const list = report.rows.filter((r) => {
+    const list = visibleRows.filter((r) => {
       if (recordsSource !== 'all' && r.source !== recordsSource) return false;
       if (!q) return true;
       return (
@@ -513,7 +649,7 @@ export function App() {
       if (sortKey === 'tokens') return (a.tokens - b.tokens) * dir;
       return a[sortKey].localeCompare(b[sortKey]) * dir;
     });
-  }, [report, recordsSearch, recordsSource, sortKey, sortDir]);
+  }, [visibleRows, recordsSearch, recordsSource, sortKey, sortDir]);
 
   const recordsFilteredTokens = useMemo(
     () => recordsFiltered.reduce((sum, r) => sum + r.tokens, 0),
@@ -550,12 +686,12 @@ export function App() {
   }, [filteredProjectList, selectedProject]);
 
   const activeProjectDaily: DailyPoint[] = useMemo(() => {
-    if (!activeProjectEntry || !report) return [];
+    if (!activeProjectEntry) return [];
     const map = new Map<string, DailyPoint>();
     for (const k of dayKeys) {
       map.set(k, { date: k, total: 0, bySource: { codex: 0, claude: 0 }, hasRecords: false });
     }
-    for (const row of report.rows) {
+    for (const row of visibleRows) {
       if (row.project !== activeProjectEntry.project) continue;
       const entry = map.get(row.date);
       if (!entry) continue;
@@ -564,14 +700,14 @@ export function App() {
       entry.hasRecords = true;
     }
     return dayKeys.map((k) => map.get(k)!);
-  }, [activeProjectEntry, report, dayKeys]);
+  }, [activeProjectEntry, visibleRows, dayKeys]);
 
   const activeProjectRows = useMemo(() => {
-    if (!activeProjectEntry || !report) return [];
-    return report.rows
+    if (!activeProjectEntry) return [];
+    return visibleRows
       .filter((r) => r.project === activeProjectEntry.project)
       .sort((a, b) => b.date.localeCompare(a.date) || b.tokens - a.tokens);
-  }, [activeProjectEntry, report]);
+  }, [activeProjectEntry, visibleRows]);
 
   const activeProjectModels = useMemo(() => {
     const map = new Map<string, number>();
@@ -583,438 +719,451 @@ export function App() {
       .sort((a, b) => b.tokens - a.tokens);
   }, [activeProjectRows]);
 
-  /* Render content area based on state (Loading / Error / Empty / Data) */
-  const renderDataBody = () => {
-    if (page === 'settings') {
-      return renderSettingsView();
-    }
-
-    if (loading && !report) {
-      return (
-        <div role="status" aria-live="polite">
-          <div className="state-panel" style={{ marginBottom: 14 }}>
-            <h2>{t.states.loadingTitle}</h2>
-            <p>{t.states.loadingBody}</p>
-          </div>
-          <div className="skeleton-grid" aria-hidden="true">
-            <div className="skel skel-8" />
-            <div className="skel skel-4" />
-            <div className="skel skel-5" />
-            <div className="skel skel-4" />
-            <div className="skel skel-3" />
-          </div>
+  /* Tool selector bar (Codex / Claude / Antigravity) */
+  const renderToolSelector = () => {
+    if (page === 'settings') return null;
+    return (
+      <section className="tool-bar" aria-label={t.controls.toolsGroupLabel}>
+        <div className="tool-bar-head">
+          <b>{t.tools.heading}</b>
+          <span>{t.tools.activeCount(activeToolCount, ALL_TOOLS.length)}</span>
         </div>
-      );
-    }
 
-    if (errorKind && !report) {
-      return (
-        <section className="state-panel" role="alert">
-          <h2>{t.states.errorTitle}</h2>
-          <p>{errorMessage}</p>
-          <div className="state-actions">
-            <button type="button" className="solid" onClick={handleRefresh}>
-              <Icon d={ICONS.refresh} size={16} />
-              {t.controls.retry}
-            </button>
-            {mode === 'local' && (
-              <button type="button" className="line" onClick={() => handleModeChange('demo')}>
-                {t.controls.switchToDemo}
+        <div className="tool-pills">
+          {ALL_TOOLS.map((toolId) => {
+            const pressed = selectedTools[toolId];
+            const availability = report?.sources.find(src => src.id === toolId)?.status;
+            const subValue =
+              toolId === 'antigravity'
+                ? quotaCount > 0
+                  ? t.tools.quotaBadge(quotaCount)
+                  : t.tools.checkQuotaShort
+                : report
+                  ? availability === 'missing' || availability === 'error'
+                    ? t.statusLabels[availability]
+                    : t.tools.tokensShort(formatTokensCompact(rawSourceTotals[toolId], prefs.lang))
+                  : t.tools.subLabels[toolId];
+
+            return (
+              <button
+                key={toolId}
+                type="button"
+                className="tool-pill"
+                data-tool={toolId}
+                aria-pressed={pressed}
+                style={{ '--tool-color': TOOL_COLORS[toolId] } as React.CSSProperties}
+                onClick={() => toggleTool(toolId)}
+              >
+                <span className="tool-pill-dot">
+                  <Icon d={ICONS[toolId]} size={14} />
+                </span>
+                <span className="tool-pill-copy">
+                  <strong>{TOOL_LABELS[toolId]}</strong>
+                  <small>{subValue}</small>
+                </span>
+                <span className="tool-pill-check" aria-hidden="true">
+                  {pressed && <Icon d={ICONS.check} size={11} />}
+                </span>
               </button>
-            )}
-          </div>
-        </section>
-      );
-    }
-
-    if (!report) return null;
-
-    if (report.rows.length === 0) {
-      return (
-        <div className="grid">
-          <section className="panel hero-card" style={{ '--in': '0s' } as React.CSSProperties}>
-            <div className="state-panel" style={{ padding: '12px 4px', background: 'transparent' }}>
-              <h2>{t.states.emptyTitle}</h2>
-              <p>{mode === 'local' ? t.states.emptyLocalBody : t.states.emptyDemoBody}</p>
-              <div className="missing-strip">
-                <span>{t.overview.missingDaysPrefix}</span>
-                {dayKeys.map((dk) => (
-                  <span className="missing-chip" key={dk}>
-                    {formatLocalDayShort(dk, prefs.lang)}
-                  </span>
-                ))}
-              </div>
-              <div className="state-actions">
-                <button type="button" className="solid" onClick={handleRefresh}>
-                  <Icon d={ICONS.refresh} size={16} />
-                  {t.controls.refresh}
-                </button>
-                {mode === 'local' && (
-                  <button type="button" className="line" onClick={() => handleModeChange('demo')}>
-                    {t.controls.switchToDemo}
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section className="panel health-card accent-card" style={{ gridColumn: 'span 4', '--in': '0.06s' } as React.CSSProperties}>
-            <header>
-              <h2>{t.overview.sourceHealthHeading}</h2>
-            </header>
-            <ul className="health-list">
-              {report.sources.map((src) => (
-                <li className="health-row" key={src.id}>
-                  <div className="health-top">
-                    <span className="health-name">
-                      <i className="dot-swatch" style={{ background: SOURCE_COLORS[src.id] }} />
-                      {SOURCE_LABELS[src.id]}
-                    </span>
-                    <span className="status-badge" data-status={src.status}>
-                      {t.statusLabels[src.status]}
-                    </span>
-                  </div>
-                  <div className="health-sub">
-                    <span>
-                      {t.overview.skippedLabel}: {formatTokens(src.skipped, prefs.lang)}
-                    </span>
-                    <span>0 {t.overview.tokensUnit}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <div className="health-foot">
-              <span>{t.overview.lastScan}</span>
-              <span>{formatLocalDateTime(report.generatedAt, prefs.lang)}</span>
-            </div>
-          </section>
+            );
+          })}
         </div>
-      );
-    }
 
-    if (page === 'projects') return renderProjectsView(report);
-    if (page === 'records') return renderRecordsView(report);
-    return renderOverviewView(report);
+        {toolHintShown && (
+          <span className="tool-hint" role="status">
+            {t.tools.atLeastOne}
+          </span>
+        )}
+      </section>
+    );
   };
 
   const renderOverviewView = (rep: Report) => {
     const maxModel = modelBreakdown.length ? modelBreakdown[0].tokens : 1;
     const maxProject = projectBreakdown.length ? projectBreakdown[0].tokens : 1;
+    const showTokenCharts = visibleTokenSources.length > 0;
 
     return (
       <div className="grid">
-        {/* 1. Hero Total Tokens & Daily Stacked Bar Chart (span 8) */}
-        <section className="panel hero-card" style={{ '--in': '0s' } as React.CSSProperties}>
-          <header>
-            <div className="figure">
-              <RollingNumber value={formatTokens(displayedHeroTokens, prefs.lang)} />
-              <p>{t.overview.totalTokensSubtitle(rep.days, activeDaysCount, missingDays.length)}</p>
-            </div>
-            {hasOverviewFilters && (
-              <div className="active-filters">
-                {filterSource && (
-                  <button
-                    type="button"
-                    className="filter-chip"
-                    onClick={() => setFilterSource(null)}
-                  >
-                    {t.overview.sourceFilterLabel(sourceDisplayName(filterSource))} ×
-                  </button>
-                )}
-                {filterDay && (
-                  <button
-                    type="button"
-                    className="filter-chip"
-                    onClick={() => setFilterDay(null)}
-                  >
-                    {t.overview.dayFilterLabel(formatLocalDayShort(filterDay, prefs.lang))} ×
-                  </button>
-                )}
-                {filterProject && (
-                  <button
-                    type="button"
-                    className="filter-chip"
-                    onClick={() => setFilterProject(null)}
-                  >
-                    {filterProject} ×
-                  </button>
-                )}
-                {filterModel && (
-                  <button
-                    type="button"
-                    className="filter-chip"
-                    onClick={() => setFilterModel(null)}
-                  >
-                    {filterModel} ×
-                  </button>
-                )}
-                <button type="button" className="plain" onClick={clearOverviewFilters}>
-                  {t.controls.clearFilter}
-                </button>
-              </div>
-            )}
-          </header>
+        {showTokenCharts && (
+          <>
+            {/* 1. Hero Total Tokens & Daily/Cumulative Dual Chart (span 8) */}
+            <section className="panel hero-card" style={{ '--in': '0s' } as React.CSSProperties}>
+              <header>
+                <div className="figure">
+                  <RollingNumber value={formatTokens(displayedHeroTokens, prefs.lang)} />
+                  <p>{t.overview.totalTokensSubtitle(rep.days, activeDaysCount, missingDays.length)}</p>
+                </div>
 
-          <DailyUsageChart
-            daily={dailyPoints}
-            activeSource={filterSource}
-            activeDay={filterDay}
-            onSelectDay={(d) => setFilterDay((cur) => (cur === d ? null : d))}
+                <div className="hero-controls">
+                  <SlidingTabs
+                    ariaLabel={t.controls.chartViewLabel}
+                    value={chartView}
+                    options={[
+                      { value: 'daily', label: t.controls.dailyView },
+                      { value: 'cumulative', label: t.controls.cumulativeView },
+                    ]}
+                    onChange={(v) => setChartView(v)}
+                  />
+                </div>
+              </header>
+
+              {hasOverviewFilters && (
+                <div className="active-filters">
+                  {filterDay && (
+                    <button type="button" className="filter-chip" onClick={() => setFilterDay(null)}>
+                      {t.overview.dayFilterLabel(formatLocalDayShort(filterDay, prefs.lang))} ×
+                    </button>
+                  )}
+                  {filterProject && (
+                    <button
+                      type="button"
+                      className="filter-chip"
+                      onClick={() => setFilterProject(null)}
+                    >
+                      {filterProject} ×
+                    </button>
+                  )}
+                  {filterModel && (
+                    <button type="button" className="filter-chip" onClick={() => setFilterModel(null)}>
+                      {filterModel} ×
+                    </button>
+                  )}
+                  <button type="button" className="plain" onClick={clearOverviewFilters}>
+                    {t.controls.clearFilter}
+                  </button>
+                </div>
+              )}
+
+              {chartView === 'daily' ? (
+                <DailyUsageChart
+                  key={`daily-${visibleTokenSources.join('-')}-${days}-${mode}`}
+                  daily={dailyPoints}
+                  visibleSources={visibleTokenSources}
+                  activeDay={filterDay}
+                  onSelectDay={(d) => setFilterDay((cur) => (cur === d ? null : d))}
+                  lang={prefs.lang}
+                  t={t}
+                />
+              ) : (
+                <CumulativeMultiLineChart
+                  key={`cum-${visibleTokenSources.join('-')}-${days}-${mode}`}
+                  daily={dailyPoints}
+                  visibleSources={visibleTokenSources}
+                  lang={prefs.lang}
+                  t={t}
+                />
+              )}
+
+              <div className="legend">
+                {visibleTokenSources.map((src) => (
+                  <span key={src} className="legend-item">
+                    <i className="dot-swatch" style={{ background: SOURCE_COLORS[src] }} />
+                    {SOURCE_LABELS[src]}
+                  </span>
+                ))}
+              </div>
+            </section>
+
+            {/* 2. Marigold Coverage & Cumulative Pace Card (span 4) */}
+            <section className="panel accent-card" style={{ '--in': '0.05s' } as React.CSSProperties}>
+              <header>
+                <h2>{t.overview.coverageHeading}</h2>
+              </header>
+              <div className="figure">
+                <RollingNumber value={t.overview.activeDaysRatio(activeDaysCount, dailyPoints.length)} />
+                <p>
+                  {peakDay
+                    ? t.overview.peakDay(
+                        formatLocalDayShort(peakDay.date, prefs.lang),
+                        formatTokens(peakDay.total, prefs.lang),
+                      )
+                    : t.overview.noPeakDay}
+                </p>
+              </div>
+              <CumulativePaceChart
+                key={`pace-${visibleTokenSources.join('-')}-${days}-${mode}`}
+                daily={dailyPoints}
+                lang={prefs.lang}
+                t={t}
+              />
+            </section>
+          </>
+        )}
+
+        {/* 3. Antigravity Quota Studio Panel (shown whenever Antigravity is selected) */}
+        {selectedTools.antigravity && (
+          <Quota
+            key={`quota-${mode}`}
+            sample={mode === 'demo'}
             lang={prefs.lang}
             t={t}
+            onCountChange={setQuotaCount}
           />
+        )}
 
-          <div className="legend">
-            {(['codex', 'claude'] as Source[]).map((src) => (
-              <button
-                key={src}
-                type="button"
-                aria-pressed={filterSource === src}
-                onClick={() => setFilterSource((cur) => (cur === src ? null : src))}
-              >
-                <i className="dot-swatch" style={{ background: SOURCE_COLORS[src] }} />
-                {SOURCE_LABELS[src]}
-              </button>
-            ))}
-            {filterSource && (
-              <button type="button" className="plain" onClick={() => setFilterSource(null)}>
-                {t.controls.showAll}
-              </button>
-            )}
-          </div>
-        </section>
+        {!showTokenCharts && (
+          <section className="panel" style={{ gridColumn: '1 / -1', '--in': '0.12s' } as React.CSSProperties}>
+            <p className="hint">{t.overview.antigravityOnlyNote}</p>
+          </section>
+        )}
 
-        {/* 2. Accent Coverage & Cumulative Pace Card (span 4 — strictly real data, zero fake quota) */}
-        <section className="panel accent-card" style={{ '--in': '0.05s' } as React.CSSProperties}>
-          <header>
-            <h2>{t.overview.coverageHeading}</h2>
-          </header>
-          <div className="figure">
-            <RollingNumber value={t.overview.activeDaysRatio(activeDaysCount, dailyPoints.length)} />
-            <p>
-              {peakDay
-                ? t.overview.peakDay(
-                    formatLocalDayShort(peakDay.date, prefs.lang),
-                    formatTokens(peakDay.total, prefs.lang),
-                  )
-                : t.overview.noPeakDay}
-            </p>
-          </div>
-          <CumulativePaceChart daily={dailyPoints} lang={prefs.lang} t={t} />
-        </section>
+        {showTokenCharts && (
+          <>
+            {/* 4. Model Breakdown + Proportional Share Meter (span 5) */}
+            <section className="panel models-card" style={{ '--in': '0.12s' } as React.CSSProperties}>
+              <header>
+                <h2>{t.overview.modelsHeading}</h2>
+              </header>
+              {modelBreakdown.length ? (
+                <>
+                  <div className="meter" aria-hidden="true">
+                    <div className="meter-bar">
+                      {modelBreakdown.slice(0, 5).map((item, idx) => (
+                        <i
+                          key={item.model}
+                          style={
+                            {
+                              flexGrow: Math.max(1, item.tokens),
+                              background: MODEL_METER_COLORS[idx % MODEL_METER_COLORS.length],
+                              '--i': idx,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <ul className="ranks">
+                    {modelBreakdown.slice(0, 6).map((item, idx) => {
+                      const pct = (maxModel > 0 ? (item.tokens / maxModel) * 100 : 0);
+                      return (
+                        <li key={item.model}>
+                          <button
+                            type="button"
+                            aria-pressed={filterModel === item.model}
+                            title={item.model}
+                            onClick={() =>
+                              setFilterModel((cur) => (cur === item.model ? null : item.model))
+                            }
+                          >
+                            <span className="rank-label mono-label">{item.model}</span>
+                            <em>{formatTokens(item.tokens, prefs.lang)}</em>
+                            <i>
+                              <b
+                                style={
+                                  {
+                                    width: `${pct.toFixed(1)}%`,
+                                    '--i': idx,
+                                  } as React.CSSProperties
+                                }
+                              />
+                            </i>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              ) : (
+                <p className="empty">{t.overview.noModels}</p>
+              )}
+            </section>
 
-        {/* 3. Model Breakdown (span 5) */}
-        <section className="panel models-card" style={{ '--in': '0.1s' } as React.CSSProperties}>
-          <header>
-            <h2>{t.overview.modelsHeading}</h2>
-          </header>
-          {modelBreakdown.length ? (
-            <ul className="ranks">
-              {modelBreakdown.slice(0, 6).map((item) => {
-                const pct = Math.max(4, (item.tokens / maxModel) * 100);
-                return (
-                  <li key={item.model}>
-                    <button
-                      type="button"
-                      aria-pressed={filterModel === item.model}
-                      title={item.model}
-                      onClick={() => setFilterModel((cur) => (cur === item.model ? null : item.model))}
-                    >
-                      <span className="rank-label mono-label">{item.model}</span>
-                      <em>{formatTokens(item.tokens, prefs.lang)}</em>
-                      <i>
-                        <b style={{ width: `${pct.toFixed(1)}%` }} />
-                      </i>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="empty">{t.overview.noModels}</p>
-          )}
-        </section>
+            {/* 5. Source Split Donut (span 4 — ONLY selected token sources) */}
+            <section className="panel donut-card" style={{ '--in': '0.16s' } as React.CSSProperties}>
+              <header>
+                <h2>{t.overview.sourceSplitHeading}</h2>
+              </header>
+              <div className="donut-body">
+                <SourceDonutChart
+                  key={`donut-${visibleTokenSources.join('-')}-${days}-${mode}`}
+                  segments={visibleTokenSources.map((src) => ({
+                    id: src,
+                    label: SOURCE_LABELS[src],
+                    color: SOURCE_COLORS[src],
+                    tokens: visibleSourceTotals[src],
+                  }))}
+                  centerValue={String(visibleRows.length)}
+                  centerCaption={t.overview.recordsUnit(visibleRows.length).replace(/^\d+\s*/, '')}
+                  lang={prefs.lang}
+                  t={t}
+                />
+                <ul className="split">
+                  {visibleTokenSources.map((src) => {
+                    const share =
+                      totalVisibleTokens > 0
+                        ? Math.round((visibleSourceTotals[src] / totalVisibleTokens) * 100)
+                        : 0;
+                    return (
+                      <li key={src}>
+                        <button type="button" onClick={() => setPage('records')}>
+                          <i className="dot-swatch" style={{ background: SOURCE_COLORS[src] }} />
+                          <span>
+                            {SOURCE_LABELS[src]} ({share}%)
+                          </span>
+                          <em>{formatTokens(visibleSourceTotals[src], prefs.lang)}</em>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </section>
 
-        {/* 4. Source Split Donut (span 4) */}
-        <section className="panel donut-card" style={{ '--in': '0.14s' } as React.CSSProperties}>
-          <header>
-            <h2>{t.overview.sourceSplitHeading}</h2>
-          </header>
-          <div className="donut-body">
-            <SourceDonutChart
-              segments={(['codex', 'claude'] as Source[]).map((src) => ({
-                id: src,
-                label: SOURCE_LABELS[src],
-                color: SOURCE_COLORS[src],
-                tokens: sourceTotals[src],
-              }))}
-              centerValue={String(rep.rows.length)}
-              centerCaption={t.overview.recordsUnit(rep.rows.length).replace(/^\d+\s*/, '')}
-              activeSource={filterSource}
-              onSelectSource={(src) => setFilterSource(src)}
-              lang={prefs.lang}
-              t={t}
-            />
-            <ul className="split">
-              {(['codex', 'claude'] as Source[]).map((src) => {
-                const share = totalTokensAll > 0 ? Math.round((sourceTotals[src] / totalTokensAll) * 100) : 0;
-                return (
-                  <li key={src}>
-                    <button
-                      type="button"
-                      aria-pressed={filterSource === src}
-                      data-faint={filterSource && filterSource !== src ? '' : undefined}
-                      onClick={() => setFilterSource((cur) => (cur === src ? null : src))}
-                    >
-                      <i className="dot-swatch" style={{ background: SOURCE_COLORS[src] }} />
-                      <span>
-                        {SOURCE_LABELS[src]} ({share}%)
+            {/* 6. Dark Source Status Card (span 3 — ONLY selected sources) */}
+            <section className="panel health-card" style={{ '--in': '0.2s' } as React.CSSProperties}>
+              <header>
+                <h2>{t.overview.sourceHealthHeading}</h2>
+              </header>
+              <ul className="health-list">
+                {visibleSourceStates.map((src) => (
+                  <li className="health-row" key={src.id}>
+                    <div className="health-top">
+                      <span className="health-name">
+                        <i className="dot-swatch" style={{ background: SOURCE_COLORS[src.id] }} />
+                        {SOURCE_LABELS[src.id]}
                       </span>
-                      <em>{formatTokens(sourceTotals[src], prefs.lang)}</em>
-                    </button>
+                      <span className="status-badge" data-status={src.status}>
+                        {t.statusLabels[src.status]}
+                      </span>
+                    </div>
+                    <div className="health-sub">
+                      <span>
+                        {t.overview.skippedLabel}: {formatTokens(src.skipped, prefs.lang)}
+                      </span>
+                      <span>{formatTokens(visibleSourceTotals[src.id], prefs.lang)}</span>
+                    </div>
                   </li>
-                );
-              })}
-            </ul>
-          </div>
-        </section>
+                ))}
+              </ul>
+              <div className="health-foot">
+                <span>{t.overview.lastScan}</span>
+                <span>{formatLocalDateTime(rep.generatedAt, prefs.lang)}</span>
+              </div>
+            </section>
 
-        {/* 5. Dark Source Health Card (span 3) */}
-        <section className="panel health-card" style={{ '--in': '0.18s' } as React.CSSProperties}>
-          <header>
-            <h2>{t.overview.sourceHealthHeading}</h2>
-          </header>
-          <ul className="health-list">
-            {rep.sources.map((src) => (
-              <li className="health-row" key={src.id}>
-                <div className="health-top">
-                  <span className="health-name">
-                    <i className="dot-swatch" style={{ background: SOURCE_COLORS[src.id] }} />
-                    {SOURCE_LABELS[src.id]}
-                  </span>
-                  <span className="status-badge" data-status={src.status}>
-                    {t.statusLabels[src.status]}
-                  </span>
-                </div>
-                <div className="health-sub">
-                  <span>
-                    {t.overview.skippedLabel}: {formatTokens(src.skipped, prefs.lang)}
-                  </span>
-                  <span>{formatTokens(sourceTotals[src.id], prefs.lang)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <div className="health-foot">
-            <span>{t.overview.lastScan}</span>
-            <span>{formatLocalDateTime(rep.generatedAt, prefs.lang)}</span>
-          </div>
-        </section>
+            {/* 7. Top Projects Card (span 4) */}
+            <section className="panel projects-card" style={{ '--in': '0.24s' } as React.CSSProperties}>
+              <header>
+                <h2>{t.overview.topProjectsHeading}</h2>
+                <button type="button" className="plain" onClick={() => setPage('projects')}>
+                  {t.overview.openProjects}
+                </button>
+              </header>
+              {projectBreakdown.length ? (
+                <ul className="ranks">
+                  {projectBreakdown.slice(0, 7).map((item, idx) => {
+                    const pct = (maxProject > 0 ? (item.tokens / maxProject) * 100 : 0);
+                    return (
+                      <li key={item.project}>
+                        <button
+                          type="button"
+                          aria-pressed={filterProject === item.project}
+                          title={item.project}
+                          onClick={() =>
+                            setFilterProject((cur) => (cur === item.project ? null : item.project))
+                          }
+                        >
+                          <span className="rank-label">{item.project}</span>
+                          <em>{formatTokens(item.tokens, prefs.lang)}</em>
+                          <i>
+                            <b
+                              style={
+                                {
+                                  width: `${pct.toFixed(1)}%`,
+                                  '--i': idx,
+                                } as React.CSSProperties
+                              }
+                            />
+                          </i>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="empty">{t.overview.noProjects}</p>
+              )}
+            </section>
 
-        {/* 6. Top Projects Card (span 4) */}
-        <section className="panel projects-card" style={{ '--in': '0.22s' } as React.CSSProperties}>
-          <header>
-            <h2>{t.overview.topProjectsHeading}</h2>
-            <button type="button" className="plain" onClick={() => setPage('projects')}>
-              {t.overview.openProjects}
-            </button>
-          </header>
-          {projectBreakdown.length ? (
-            <ul className="ranks">
-              {projectBreakdown.slice(0, 7).map((item) => {
-                const pct = Math.max(4, (item.tokens / maxProject) * 100);
-                return (
-                  <li key={item.project}>
-                    <button
-                      type="button"
-                      aria-pressed={filterProject === item.project}
-                      title={item.project}
-                      onClick={() =>
-                        setFilterProject((cur) => (cur === item.project ? null : item.project))
-                      }
-                    >
-                      <span className="rank-label">{item.project}</span>
-                      <em>{formatTokens(item.tokens, prefs.lang)}</em>
-                      <i>
-                        <b style={{ width: `${pct.toFixed(1)}%` }} />
-                      </i>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="empty">{t.overview.noProjects}</p>
-          )}
-        </section>
+            {/* 8. Grouped Usage Table + Explicit Missing Days Notice (span 8) */}
+            <section className="panel records-card" style={{ '--in': '0.28s' } as React.CSSProperties}>
+              <header>
+                <h2>{t.overview.recordsHeading}</h2>
+                <button type="button" className="plain" onClick={() => setPage('records')}>
+                  {t.overview.openRecords}
+                </button>
+              </header>
 
-        {/* 7. Grouped Usage Table + Explicit Missing Days Notice (span 8) */}
-        <section className="panel records-card" style={{ '--in': '0.26s' } as React.CSSProperties}>
-          <header>
-            <h2>{t.overview.recordsHeading}</h2>
-            <button type="button" className="plain" onClick={() => setPage('records')}>
-              {t.overview.openRecords}
-            </button>
-          </header>
-
-          {missingDays.length > 0 ? (
-            <div className="missing-strip">
-              <span>{t.overview.missingDaysPrefix}</span>
-              {missingDays.map((dk) => (
-                <span className="missing-chip" key={dk}>
-                  {formatLocalDayShort(dk, prefs.lang)}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="hint">{t.overview.allDaysHaveRecords}</p>
-          )}
-
-          <div className="table-wrap">
-            {filteredOverviewRows.length ? (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>{t.records.colDate}</th>
-                    <th>{t.records.colSource}</th>
-                    <th>{t.records.colProject}</th>
-                    <th>{t.records.colModel}</th>
-                    <th className="num">{t.records.colTokens}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredOverviewRows.slice(0, 12).map((row, idx) => (
-                    <tr key={`${row.date}-${row.source}-${row.project}-${row.model}-${idx}`}>
-                      <td>{formatLocalDayShort(row.date, prefs.lang)}</td>
-                      <td>
-                        <span className="source-cell">
-                          <i className="dot-swatch" style={{ background: SOURCE_COLORS[row.source] }} />
-                          {SOURCE_LABELS[row.source]}
-                        </span>
-                      </td>
-                      <td className="project-cell" title={row.project}>
-                        {row.project}
-                      </td>
-                      <td className="model-cell" title={row.model}>
-                        {row.model}
-                      </td>
-                      <td className="num">
-                        <b>{formatTokens(row.tokens, prefs.lang)}</b>
-                      </td>
-                    </tr>
+              {missingDays.length > 0 ? (
+                <div className="missing-strip">
+                  <span>{t.overview.missingDaysPrefix}</span>
+                  {missingDays.map((dk) => (
+                    <span className="missing-chip" key={dk}>
+                      {formatLocalDayShort(dk, prefs.lang)}
+                    </span>
                   ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="empty">{t.overview.noRowsForFilter}</p>
-            )}
-          </div>
-        </section>
+                </div>
+              ) : (
+                <p className="hint">{t.overview.allDaysHaveRecords}</p>
+              )}
+
+              <div className="table-wrap">
+                {filteredOverviewRows.length ? (
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>{t.records.colDate}</th>
+                        <th>{t.records.colSource}</th>
+                        <th>{t.records.colProject}</th>
+                        <th>{t.records.colModel}</th>
+                        <th className="num">{t.records.colTokens}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredOverviewRows.slice(0, 12).map((row, idx) => (
+                        <tr key={`${row.date}-${row.source}-${row.project}-${row.model}-${idx}`}>
+                          <td>{formatLocalDayShort(row.date, prefs.lang)}</td>
+                          <td>
+                            <span className="source-cell">
+                              <i className="dot-swatch" style={{ background: SOURCE_COLORS[row.source] }} />
+                              {SOURCE_LABELS[row.source]}
+                            </span>
+                          </td>
+                          <td className="project-cell" title={row.project}>
+                            {row.project}
+                          </td>
+                          <td className="model-cell" title={row.model}>
+                            {row.model}
+                          </td>
+                          <td className="num">
+                            <b>{formatTokens(row.tokens, prefs.lang)}</b>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="empty">{t.overview.noRowsForFilter}</p>
+                )}
+              </div>
+            </section>
+          </>
+        )}
       </div>
     );
   };
 
   const renderProjectsView = (rep: Report) => {
+    if (visibleTokenSources.length === 0) {
+      return (
+        <section className="state-panel">
+          <h2>{t.projects.title}</h2>
+          <p>{t.projects.noTokenTools}</p>
+        </section>
+      );
+    }
+
     const activeProjectActiveDays = activeProjectDaily.filter((d) => d.hasRecords).length;
     const maxProjModel = activeProjectModels.length ? activeProjectModels[0].tokens : 1;
 
@@ -1079,8 +1228,9 @@ export function App() {
               </div>
 
               <DailyUsageChart
+                key={`proj-${activeProjectEntry.project}-${visibleTokenSources.join('-')}`}
                 daily={activeProjectDaily}
-                activeSource={null}
+                visibleSources={visibleTokenSources}
                 activeDay={null}
                 lang={prefs.lang}
                 t={t}
@@ -1090,13 +1240,20 @@ export function App() {
                 <div>
                   <h3>{t.projects.modelsUsed}</h3>
                   <ul className="ranks">
-                    {activeProjectModels.map((m) => (
+                    {activeProjectModels.map((m, idx) => (
                       <li key={m.model}>
                         <button type="button" disabled title={m.model}>
                           <span className="rank-label mono-label">{m.model}</span>
                           <em>{formatTokens(m.tokens, prefs.lang)}</em>
                           <i>
-                            <b style={{ width: `${Math.max(4, (m.tokens / maxProjModel) * 100)}%` }} />
+                            <b
+                              style={
+                                {
+                                  width: `${(maxProjModel > 0 ? (m.tokens / maxProjModel) * 100 : 0)}%`,
+                                  '--i': idx,
+                                } as React.CSSProperties
+                              }
+                            />
                           </i>
                         </button>
                       </li>
@@ -1150,6 +1307,10 @@ export function App() {
 
   const renderRecordsView = (rep: Report) => {
     const sortArrow = (k: SortKey) => (sortKey === k ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '');
+    const sourceFilterOptions: { value: Source | 'all'; label: string }[] = [
+      { value: 'all', label: t.records.allSources },
+      ...visibleTokenSources.map((src) => ({ value: src, label: SOURCE_LABELS[src] })),
+    ];
 
     return (
       <section className="panel" style={{ '--in': '0s' } as React.CSSProperties}>
@@ -1165,19 +1326,14 @@ export function App() {
             />
           </div>
 
-          <div className="tabs" role="tablist" aria-label={t.records.colSource}>
-            {(['all', 'codex', 'claude'] as const).map((src) => (
-              <button
-                key={src}
-                type="button"
-                role="tab"
-                aria-selected={recordsSource === src}
-                onClick={() => setRecordsSource(src)}
-              >
-                {src === 'all' ? t.records.allSources : SOURCE_LABELS[src]}
-              </button>
-            ))}
-          </div>
+          {visibleTokenSources.length > 1 && (
+            <SlidingTabs
+              ariaLabel={t.records.colSource}
+              value={recordsSource}
+              options={sourceFilterOptions}
+              onChange={(v) => setRecordsSource(v)}
+            />
+          )}
 
           <span className="table-summary">
             {t.records.summary(recordsFiltered.length, formatTokens(recordsFilteredTokens, prefs.lang))}
@@ -1199,7 +1355,7 @@ export function App() {
           </button>
         </div>
 
-        {missingDays.length > 0 && (
+        {missingDays.length > 0 && visibleTokenSources.length > 0 && (
           <div className="missing-strip" style={{ marginBottom: 8 }}>
             <span>{t.overview.missingDaysPrefix}</span>
             {missingDays.map((dk) => (
@@ -1312,53 +1468,18 @@ export function App() {
 
         <div className="setting">
           <div>
-            <b>{t.settings.colourLabel}</b>
-            <span>{t.settings.colourHint}</span>
-          </div>
-          <div className="swatches" role="radiogroup" aria-label={t.settings.colourLabel}>
-            {THEME_SWATCHES.map((sw) => {
-              const checked = sw.id === prefs.themeId;
-              return (
-                <button
-                  key={sw.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={checked}
-                  aria-label={t.themeNames[sw.id]}
-                  title={t.themeNames[sw.id]}
-                  style={{ background: sw.accent, color: sw.onAccent }}
-                  onClick={() => setPrefs((p) => ({ ...p, themeId: sw.id }))}
-                >
-                  {checked && <Icon d={ICONS.check} size={18} />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="setting">
-          <div>
             <b>{t.settings.languageLabel}</b>
             <span>{t.settings.languageHint}</span>
           </div>
-          <div className="tabs" role="tablist" aria-label={t.controls.languageLabel}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={prefs.lang === 'tr'}
-              onClick={() => setPrefs((p) => ({ ...p, lang: 'tr' }))}
-            >
-              Türkçe
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={prefs.lang === 'en'}
-              onClick={() => setPrefs((p) => ({ ...p, lang: 'en' }))}
-            >
-              English
-            </button>
-          </div>
+          <SlidingTabs
+            ariaLabel={t.controls.languageLabel}
+            value={prefs.lang}
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'tr', label: 'Türkçe' },
+            ]}
+            onChange={(val) => setPrefs((p) => ({ ...p, lang: val }))}
+          />
         </div>
 
         <div className="setting">
@@ -1435,13 +1556,117 @@ export function App() {
     </div>
   );
 
+  const renderDataBody = () => {
+    if (page === 'settings') return renderSettingsView();
+
+    if (loading && !report) {
+      return (
+        <div role="status" aria-live="polite">
+          <div className="state-panel" style={{ marginBottom: 14 }}>
+            <h2>{t.states.loadingTitle}</h2>
+            <p>{t.states.loadingBody}</p>
+          </div>
+          <div className="skeleton-grid" aria-hidden="true">
+            <div className="skel skel-8" />
+            <div className="skel skel-4" />
+            <div className="skel skel-5" />
+            <div className="skel skel-4" />
+            <div className="skel skel-3" />
+          </div>
+        </div>
+      );
+    }
+
+    if (errorKind && !report) {
+      return (
+        <section className="state-panel" role="alert">
+          <h2>{t.states.errorTitle}</h2>
+          <p>{errorMessage}</p>
+          <div className="state-actions">
+            <button type="button" className="solid" onClick={handleRefresh}>
+              <Icon d={ICONS.refresh} size={16} />
+              {t.controls.retry}
+            </button>
+          </div>
+        </section>
+      );
+    }
+
+    if (!report) return null;
+
+    if (visibleRows.length === 0 && !selectedTools.antigravity) {
+      return (
+        <div className="grid">
+          <section className="panel hero-card" style={{ '--in': '0s' } as React.CSSProperties}>
+            <div className="state-panel" style={{ padding: '12px 4px', background: 'transparent' }}>
+              <h2>{t.states.emptyTitle}</h2>
+              <p>{report.rows.length > 0 ? t.states.emptySelectedBody : t.states.emptyLocalBody}</p>
+              <div className="missing-strip">
+                <span>{t.overview.missingDaysPrefix}</span>
+                {dayKeys.map((dk) => (
+                  <span className="missing-chip" key={dk}>
+                    {formatLocalDayShort(dk, prefs.lang)}
+                  </span>
+                ))}
+              </div>
+              <div className="state-actions">
+                <button type="button" className="solid" onClick={handleRefresh}>
+                  <Icon d={ICONS.refresh} size={16} />
+                  {t.controls.refresh}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section
+            className="panel health-card"
+            style={{ gridColumn: 'span 4', '--in': '0.06s' } as React.CSSProperties}
+          >
+            <header>
+              <h2>{t.overview.sourceHealthHeading}</h2>
+            </header>
+            <ul className="health-list">
+              {visibleSourceStates.map((src) => (
+                <li className="health-row" key={src.id}>
+                  <div className="health-top">
+                    <span className="health-name">
+                      <i className="dot-swatch" style={{ background: SOURCE_COLORS[src.id] }} />
+                      {SOURCE_LABELS[src.id]}
+                    </span>
+                    <span className="status-badge" data-status={src.status}>
+                      {t.statusLabels[src.status]}
+                    </span>
+                  </div>
+                  <div className="health-sub">
+                    <span>
+                      {t.overview.skippedLabel}: {formatTokens(src.skipped, prefs.lang)}
+                    </span>
+                    <span>0 {t.overview.tokensUnit}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="health-foot">
+              <span>{t.overview.lastScan}</span>
+              <span>{formatLocalDateTime(report.generatedAt, prefs.lang)}</span>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (page === 'projects') return renderProjectsView(report);
+    if (page === 'records') return renderRecordsView(report);
+    return renderOverviewView(report);
+  };
+
   return (
     <div className="app" data-narrow={prefs.narrow ? '' : undefined}>
       <a className="skip-link" href="#main-content">
         {t.skipToContent}
       </a>
 
-      {/* Sticky Dark Sidebar (Gable aesthetic + curved cutout pill) */}
+      {/* Sticky Dark Sidebar */}
       <aside className="side">
         <div className="brand">
           <button
@@ -1450,7 +1675,14 @@ export function App() {
             onClick={() => setPage('overview')}
             aria-label={t.appName}
           >
-            <svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#eda41f"/><path fillRule="evenodd" fill="#2b2012" d="M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z"/></svg>
+            <svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true">
+              <rect width="64" height="64" rx="16" fill="#eda41f" />
+              <path
+                fillRule="evenodd"
+                fill="#2b2012"
+                d="M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z"
+              />
+            </svg>
             <b>{t.appName}</b>
           </button>
 
@@ -1497,7 +1729,7 @@ export function App() {
           <i className="pill" />
           <div className="over" aria-hidden="true">
             {navItems.map((item) => (
-              <div key={item.id}>
+              <div key={item.id} data-open={page === item.id ? 'true' : undefined}>
                 <Icon d={item.icon} size={20} />
                 <span>{item.label}</span>
                 {item.badge !== undefined && <em>{item.badge}</em>}
@@ -1508,8 +1740,8 @@ export function App() {
 
         <button type="button" className="scan-card" onClick={handleRefresh} title={t.controls.refresh}>
           <span className="scan-card-top">
-            <span className="mode-chip" data-demo={mode === 'demo'}>
-              {mode === 'demo' ? t.controls.demo : t.controls.local}
+            <span className="mode-chip" data-sample={mode === 'demo'}>
+              {mode === 'demo' ? t.sidebar.sampleLabel : t.sidebar.liveLabel}
             </span>
             <span className="scan-card-time">
               {report ? formatLocalTimeOnly(report.generatedAt, prefs.lang) : t.sidebar.notLoaded}
@@ -1517,37 +1749,25 @@ export function App() {
           </span>
           <b>
             {report
-              ? t.sidebar.sourcesOk(okSourceCount, report.sources.length)
+              ? t.sidebar.sourcesOk(okSourceCount, visibleSourceStates.length)
               : t.sidebar.lastScanShort}
           </b>
           <small>
             {report
               ? `${t.sidebar.skippedShort(totalSkipped)} · ${days}d`
-              : `/api/report?days=${days}&mode=${mode}`}
+              : t.sidebar.lastScanShort}
           </small>
         </button>
 
         <div className="side-footer">
-          <div className="mini-swatches" role="radiogroup" aria-label={t.settings.colourLabel}>
-            {THEME_SWATCHES.map((sw) => (
-              <button
-                key={sw.id}
-                type="button"
-                role="radio"
-                aria-checked={prefs.themeId === sw.id}
-                aria-label={t.themeNames[sw.id]}
-                title={t.themeNames[sw.id]}
-                style={{ background: sw.accent }}
-                onClick={() => setPrefs((p) => ({ ...p, themeId: sw.id }))}
-              />
-            ))}
-          </div>
-
+          <span className="side-footer-label">
+            {prefs.lang === 'en' ? 'English' : 'Türkçe'}
+          </span>
           <button
             type="button"
             className="lang-pill"
             aria-label={t.controls.languageLabel}
-            onClick={() => setPrefs((p) => ({ ...p, lang: p.lang === 'tr' ? 'en' : 'tr' }))}
+            onClick={() => setPrefs((p) => ({ ...p, lang: p.lang === 'en' ? 'tr' : 'en' }))}
           >
             {prefs.lang.toUpperCase()}
           </button>
@@ -1558,51 +1778,21 @@ export function App() {
       <main id="main-content" tabIndex={-1}>
         <header className="head">
           <div className="head-title">
-            <h1>{pageTitle}</h1>
-            {mode === 'demo' && <span className="demo-pill">{t.banners.demoBadge}</span>}
+            <h1 key={`${page}-${prefs.lang}`} aria-label={pageTitle}>
+              <Words text={pageTitle} />
+            </h1>
           </div>
 
           <div className="tools">
-            {/* Days switcher: 1 (today) / 7 (last 7 local calendar days) */}
-            <div className="tabs" role="tablist" aria-label={t.controls.rangeGroupLabel}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={days === 1}
-                onClick={() => handleDaysChange(1)}
-              >
-                {t.controls.today}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={days === 7}
-                onClick={() => handleDaysChange(7)}
-              >
-                {t.controls.last7Days}
-              </button>
-            </div>
-
-            {/* Mode switcher: Local (default) / Demo */}
-            <div className="tabs" role="tablist" aria-label={t.controls.modeGroupLabel}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'local'}
-                onClick={() => handleModeChange('local')}
-              >
-                {t.controls.local}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                data-demo-tab="true"
-                aria-selected={mode === 'demo'}
-                onClick={() => handleModeChange('demo')}
-              >
-                {t.controls.demo}
-              </button>
-            </div>
+            <SlidingTabs
+              ariaLabel={t.controls.rangeGroupLabel}
+              value={days}
+              options={[
+                { value: 1 as const, label: t.controls.today },
+                { value: 7 as const, label: t.controls.last7Days },
+              ]}
+              onChange={handleDaysChange}
+            />
 
             <button
               type="button"
@@ -1616,7 +1806,7 @@ export function App() {
           </div>
         </header>
 
-        {/* Prominent Demo Mode Banner */}
+        {/* One-time Initial Demo Banner — disappears permanently on 1-click Clear */}
         {mode === 'demo' && (
           <div className="banner banner-demo" role="status">
             <div className="banner-copy">
@@ -1626,13 +1816,17 @@ export function App() {
               </b>
               <p>{t.banners.demoBody}</p>
             </div>
-            <button type="button" className="line" onClick={() => handleModeChange('local')}>
-              {t.controls.switchToLocal}
+            <button type="button" className="solid" onClick={handleClearDemo}>
+              <Icon d={ICONS.trash} size={15} />
+              {t.controls.clearDemoData}
             </button>
           </div>
         )}
 
-        {/* Partial / Missing / Error / Skipped Source Notice Banner */}
+        {/* Interactive Tool Filter Bar (Codex / Claude / Antigravity) */}
+        {renderToolSelector()}
+
+        {/* Partial / Missing / Error / Skipped Notice for SELECTED sources only */}
         {report && partialSources.length > 0 && page !== 'settings' && (
           <div className="banner banner-partial" role="status">
             <div className="banner-copy">
@@ -1655,9 +1849,9 @@ export function App() {
           </div>
         )}
 
-        {/* Inline Error Banner when refresh failed while older report is still shown */}
+        {/* Inline Error Banner when refresh fails */}
         {errorKind && report && page !== 'settings' && (
-          <div className="banner banner-demo" role="alert">
+          <div className="banner banner-error" role="alert">
             <div className="banner-copy">
               <b>
                 <Icon d={ICONS.alert} size={17} />

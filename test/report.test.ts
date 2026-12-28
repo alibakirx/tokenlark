@@ -48,8 +48,19 @@ test('HTTP boundary',async t=>{
   for(const query of ['days=2','mode=bogus','path=leak','days=1&days=7'])
     assert.equal((await fetch(url+'/api/report?'+query)).status,400)
   assert.equal((await fetch(url+'/api/report',{headers:{Origin:'https://example.org'}})).status,403)
+  for(const headers of [{Origin:url},{Origin:'https://example.org','X-Tokenlark':'quota'}]){
+    const response=await fetch(url+'/api/antigravity',{method:'POST',headers:new Headers(headers as Record<string,string>)})
+    assert.equal(response.status,403)
+  }
   assert.equal((await fetch(url+'/package.json')).status,404)
   assert.equal((await fetch(url+'/api/report',{method:'POST'})).status,405)
   assert.equal((await (await fetch(url+'/api/report?mode=demo')).json()).mode,'demo')
 })
 
+
+import {parseQuota} from '../src/antigravity.js'
+test('Antigravity uses remaining percentages, never CLI token counters',()=>{
+ const raw=JSON.stringify({status:'SUCCESS',usage:{total_tokens:0},response:'Gemini Models\tFive Hour Limit Remaining\t72%\t2027-01-01T10:00:00Z\nClaude and GPT models\tWeekly Limit Remaining\t100%\t\nPrivate\tWeekly Limit Remaining\t12%\t'})
+ assert.deepEqual(parseQuota(raw),[{group:'Gemini Models',window:'5h',remaining:72,reset:'2027-01-01T10:00:00.000Z'},{group:'Claude and GPT models',window:'week',remaining:100,reset:null}])
+ assert.throws(()=>parseQuota('{}'))
+})
