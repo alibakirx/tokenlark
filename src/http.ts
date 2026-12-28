@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {extname} from 'node:path'
 import {report} from './core/report.js'
 const types:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.woff2':'font/woff2','.ico':'image/x-icon'}
-export function app(dev?:RequestListener){
+export function app(dev?:RequestListener, assets?:Record<string,string>){
   let quota:ReturnType<typeof queryQuota>|undefined
   const pending=new Map<string,ReturnType<typeof report>>()
   return createServer(async(req,res)=>{
@@ -44,7 +44,7 @@ export function app(dev?:RequestListener){
       const file=pathname==='/'?'/index.html':pathname
       const mime=types[extname(file)]
       if(!mime||!/^\/(index\.html|assets\/[\w.-]+)$/.test(file)) return fail(404)
-      const content=await readFile('web'+file).catch(()=>null)
+      const content=assets ? assets[file] : await readFile('web'+file).catch(()=>null)
       if(!content) return fail(404)
       res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'")
       res.setHeader('Content-Type',mime)

@@ -1,14 +1,30 @@
-![Tokenlark](docs/cover.png)
+![Tokenlark](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.0/docs/cover.png)
 
 # Tokenlark
 
 See where your coding agents spend tokens and how much Antigravity quota you have left. Tokenlark runs on your computer, with an English or Turkish interface.
 
-[Download v0.2.0](https://github.com/alibakirx/tokenlark/releases/tag/v0.2.0) · [Setup](#quick-start) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
+[Release v0.3.0](https://github.com/alibakirx/tokenlark/releases/tag/v0.3.0) · [Setup](#quick-start) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
 
-![Overview with seven days of sample token counts and four sample quota gauges](docs/demo.png)
+![Overview with seven days of sample token counts and four sample quota gauges](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.0/docs/demo.png)
 
 ## Quick start
+
+### Windows x64
+
+[Download Tokenlark for Windows](https://github.com/alibakirx/tokenlark/releases/download/v0.3.0/Tokenlark-Windows-x64.exe) and double-click the file. The portable app includes its runtime. No installer, administrator privileges or separate Node.js installation are needed. This build is unsigned, so Windows may show a publisher warning. Compare its SHA-256 with the release checksums.
+
+### Run with npx
+
+With Node.js 20.18+ and npm, run the release directly from GitHub in a terminal.
+
+```sh
+npx --package=https://github.com/alibakirx/tokenlark/releases/download/v0.3.0/tokenlark-0.3.0.tgz tokenlark
+```
+
+The dashboard opens in your default browser. If port 4317 is busy, use the alternate address printed in the terminal. Keep the console open and press Ctrl+C to stop. Use `--demo` for sample data, `--local` for local reports, `--no-open` to skip browser launch and `--licenses` for bundled notices. Windows PowerShell users can use `npx.cmd`.
+
+### Build from source
 
 Install Node.js 20.18 or newer (22 recommended). Clone the repository or unpack the release ZIP and open the folder containing `package.json`. Skip the first two commands if you downloaded the ZIP.
 
@@ -29,7 +45,7 @@ Open [Tokenlark](http://127.0.0.1:4317/) in your browser. Keep the terminal open
 
 ## Antigravity quota
 
-![Demo of five-hour and weekly remaining percentages for two Antigravity model groups](docs/quota.png)
+![Demo of five-hour and weekly remaining percentages for two Antigravity model groups](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.0/docs/quota.png)
 
 With the Antigravity CLI installed and signed in, select **Check quota** on Overview. This runs `agy usage --json` and may contact Google. Select **Refresh quota** for an updated reading. Demo mode never invokes the CLI.
 
@@ -48,7 +64,7 @@ Override the parent directories with `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. The sc
 
 For Codex sessions without modern usage records in the scanned week, Tokenlark uses `last_token_usage` and deduplicates cumulative checkpoints. Mixed-format sessions can omit older legacy-only events. Token counts do not establish cost or subscription limits.
 
-![Filtered records and CSV export controls showing synthetic data](docs/records.png)
+![Filtered records and CSV export controls showing synthetic data](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.0/docs/records.png)
 
 ## Privacy and troubleshooting
 
@@ -57,6 +73,8 @@ For Codex sessions without modern usage records in the scanned week, Tokenlark u
 - The server binds to `127.0.0.1:4317` without authentication. Use a trusted machine and keep the port private. Share only demo screenshots. Never attach session logs or personal reports to issues.
 
 ## Development
+
+After building, run `node scripts/smoke.mjs` to verify the bundled CLI outside the repository. For a Windows x64 single executable, run the build on Windows with Node 26.15.1, set `NODE_LICENSE` to the local path of that Node release’s LICENSE file, then run `npm run build:windows`. Verify with `node scripts/smoke.mjs dist/Tokenlark-Windows-x64.exe`.
 
 Run `npm test` for the automated tests and `npm run check` for TypeScript. Use `npm run dev` instead of `npm start` during development. Refresh after UI edits and restart after server changes.
 

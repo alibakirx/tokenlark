@@ -1,25 +1,38 @@
 {
   "name": "tokenlark",
-  "version": "0.2.0",
-  "private": true,
+  "version": "0.3.0",
   "type": "module",
   "engines": {
     "node": ">=20.18"
   },
   "scripts": {
-    "build": "tsc && vite build --outDir web",
+    "build": "tsc && vite build --outDir web && node scripts/package.mjs",
     "test": "tsc && node --test dist/test/report.test.js",
-    "start": "node dist/src/server.js",
+    "start": "node dist/tokenlark.cjs --no-open",
     "dev": "tsc && node dist/src/server.js --dev",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "build:windows": "node scripts/package.mjs --windows"
   },
-  "dependencies": {
+  "description": "Local Codex and Claude Code token reports with optional Antigravity quota checks",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alibakirx/tokenlark.git"
+  },
+  "license": "MIT",
+  "bin": {
+    "tokenlark": "dist/tokenlark.cjs"
+  },
+  "files": [
+    "dist/tokenlark.cjs"
+  ],
+  "devDependencies": {
     "@types/node": "^20.19.43",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^5.9.3",
-    "vite": "^6.4.6"
+    "vite": "^6.4.6",
+    "esbuild": "0.25.12"
   }
 }
