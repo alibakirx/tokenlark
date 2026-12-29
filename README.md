@@ -1,10 +1,18 @@
-![Tokenlark](docs/cover.png)
+[![Tokenlark v0.4.0 — watch the launch demo](docs/cover.png)](#launch-demo)
 
 # Tokenlark
 
 See where your coding agents spend tokens and how much Antigravity quota you have left. Tokenlark runs locally on your computer in English or Turkish, with zero cloud sync, telemetry, or external CDNs.
 
-[Setup](#quick-start) · [Time ranges](#time-ranges) · [Local history & retention](#local-history-and-retention) · [Privacy & project identity](#privacy-and-project-identity) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
+[Launch demo](#launch-demo) · [Setup](#quick-start) · [Time ranges](#time-ranges) · [Local history & retention](#local-history-and-retention) · [Privacy & project identity](#privacy-and-project-identity) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
+
+## Launch demo
+
+[![Animated Tokenlark v0.4.0 demo preview](docs/launch-preview.webp)](https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/Tokenlark-v0.4.0-Launch-Vertical.mp4)
+
+[**Download the full 32-second video (MP4)**](https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/Tokenlark-v0.4.0-Launch-Vertical.mp4) · [v0.4.0 release](https://github.com/alibakirx/tokenlark/releases/tag/v0.4.0)
+
+The preview shows synthetic data from the v0.4.0 dashboard.
 
 ![Desktop overview with millimeter graph paper timeline, SVG analog quota dial, and KPI cards (synthetic demo data)](docs/demo.png)
 
