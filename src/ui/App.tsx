@@ -1,63 +1,71 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Report, Source } from '../contract.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  DailyGoal,
+  QuotaRow,
+  RangeKey,
+  Report,
+  ReportBucket,
+  RetentionPolicy,
+  SavedFilter,
+  Source,
+  SourcePeriodComparison,
+} from '../contract.js'
+import { AntigravityHistory } from './AntigravityHistory.js'
+import { BreakdownDonut } from './BreakdownDonut.js'
+import { ActivityHeatmapCard, TokenComponentsCard } from './HeatmapAndComponents.js'
+import { InsightNotes, type InsightNoteAction } from './InsightNotes.js'
 import {
-  CumulativeMultiLineChart,
-  CumulativePaceChart,
-  DailyUsageChart,
-  SourceDonutChart,
-  SparkBars,
-  type DailyPoint,
-} from './charts.js';
-import {
-  buildLocalDayWindow,
   formatLocalDateTime,
-  formatLocalDayShort,
   formatLocalTimeOnly,
+  formatRelativeUntil,
   formatTokens,
   formatTokensCompact,
   MESSAGES,
   type Lang,
-} from './i18n.js';
-import { Quota } from './Quota.js';
-import { ALL_TOOLS, SOURCE_COLORS, SOURCE_LABELS, TOOL_COLORS, TOOL_LABELS, type ToolId } from './themes.js';
+} from './i18n.js'
+import { QuotaDial, type DialQuotaItem } from './QuotaDial.js'
+import { createQuotaSessionController } from './quotaGuard.js'
+import { RangePicker } from './RangePicker.js'
+import { RecordExplorer, type RecordsFilterState } from './RecordExplorer.js'
+import { ShareCardModal } from './ShareCardModal.js'
+import { ALL_TOOLS, PALETTE, SOURCE_COLORS, SOURCE_LABELS, TOOL_COLORS, TOOL_LABELS, type ToolId } from './themes.js'
+import { UsageTimeline } from './UsageTimeline.js'
 
-type PageId = 'overview' | 'projects' | 'records' | 'settings';
-type ChartView = 'daily' | 'cumulative';
-type SortKey = 'date' | 'source' | 'project' | 'model' | 'tokens';
-type SortDir = 'asc' | 'desc';
+type PageId = 'overview' | 'projects' | 'records' | 'limits' | 'settings'
 
 interface UiPrefs {
-  lang: Lang;
-  narrow: boolean;
-  animations: boolean;
-  selectedTools: Record<ToolId, boolean>;
+  lang: Lang
+  narrow: boolean
+  animations: boolean
+  privacy: boolean
+  selectedTools: Record<ToolId, boolean>
 }
 
-const PREFS_KEY = 'tokenlark_ui_prefs_v2';
-const DEMO_CLEARED_KEY = 'tokenlark_demo_cleared_v1';
+const PREFS_KEY = 'tokenlark_ui_prefs_v4'
+const DEMO_CLEARED_KEY = 'tokenlark_demo_cleared_v1'
 
 const ICONS = {
-  overview: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
-  projects: 'M3.5 7.5h6l2 2.5h9v10h-17z',
-  records: 'M4 6h16M4 12h16M4 18h10',
-  settings:
-    'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4ZM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z',
+  overview: 'M4 4h7v8H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 14h7v6H4z',
+  projects: 'M3.5 7.5h6l2 2h9v10.5h-17z',
+  records: 'M4 6h16M4 12h16M4 18h11',
+  limits: 'M12 14l4-4M4.6 18.4A9 9 0 1 1 19.4 18.4',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4ZM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z',
   refresh: 'M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5',
-  sidebar: 'M4 5h16v14H4zM9 5v14',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM15.3 15.3 20 20',
-  download: 'M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14',
-  check: 'm5 12.5 4.5 4.5L19 7.5',
-  trash: 'M5 7h14M9 7V5h6v2m-8 0 1 12h8l1-12',
-  alert:
-    'M12 9v4m0 3.5h.01M10.3 4.6 2.8 18a1.8 1.8 0 0 0 1.6 2.7h15.2a1.8 1.8 0 0 0 1.6-2.7L13.7 4.6a1.9 1.9 0 0 0-3.4 0Z',
+  eye: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6ZM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
+  eyeOff: 'M3 3l18 18M10.6 10.6a2.5 2.5 0 0 0 2.8 2.8M6.6 6.7C4.2 8.2 2.5 12 2.5 12s3.5 6 9.5 6c1.7 0 3.3-.4 4.7-1.1M14.1 6.2c3.9.9 6.6 4.4 7.4 5.8 0 0-1.1 1.9-3 3.5',
+  share: 'M12 3v12m-4-8 4-4 4 4M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4',
+  collapse: 'M15 6l-6 6 6 6',
+  expand: 'M9 6l6 6-6 6',
+  star: 'M12 3.5 14.6 8.8l5.9.9-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9-4.3-4.2 5.9-.9Z',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  alert: 'M12 9v4m0 3.5h.01M10.3 4.6 2.8 18a1.8 1.8 0 0 0 1.6 2.7h15.2a1.8 1.8 0 0 0 1.6-2.7L13.7 4.6a1.9 1.9 0 0 0-3.4 0Z',
   codex: 'm8 9-3 3 3 3m8-6 3 3-3 3M13.5 7l-3 10',
   claude: 'M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11',
   antigravity: 'M12 4 5 20l7-3.5L19 20Z',
-};
+}
 
-const MODEL_METER_COLORS = ['#5b4526', '#8a6d3f', '#b8965c', '#dcc18c', '#eda41f'];
-
-function Icon({ d, size = 18, className = '' }: { d: string; size?: number; className?: string }) {
+function Icon({ d, size = 17, className = '' }: { d: string; size?: number; className?: string }) {
   return (
     <svg
       className={`icon ${className}`.trim()}
@@ -66,1112 +74,1034 @@ function Icon({ d, size = 18, className = '' }: { d: string; size?: number; clas
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d={d} pathLength={1} />
+      <path d={d} />
     </svg>
-  );
+  )
 }
 
-function Words({ text }: { text: string }) {
-  const parts = text.split(' ');
+function MiniSparkline({ values, color }: { values: number[]; color: string }) {
+  const safe = values.length >= 2 ? values : [0, ...(values.length ? values : [0])]
+  const max = Math.max(1, ...safe)
+  const w = 86
+  const h = 28
+  const pts = safe.map((v, i) => {
+    const x = (i / Math.max(1, safe.length - 1)) * (w - 4) + 2
+    const y = h - 3 - (v / max) * (h - 6)
+    return `${x.toFixed(1)},${y.toFixed(1)}`
+  })
   return (
-    <>
-      {parts.map((w, idx) => (
-        <span className="word" key={`${w}-${idx}`} aria-hidden="true">
-          <span style={{ animationDelay: `${(idx * 0.04).toFixed(3)}s` }}>{w}</span>
-          {idx < parts.length - 1 ? ' ' : ''}
-        </span>
-      ))}
-    </>
-  );
-}
-
-function RollingNumber({ value }: { value: string }) {
-  return (
-    <strong className="roll" role="text" aria-label={value}>
-      {value.split('').map((ch, idx) =>
-        ch >= '0' && ch <= '9' ? (
-          <span className="reel" key={idx} aria-hidden="true">
-            <span
-              className="strip"
-              style={
-                {
-                  '--n': Number(ch),
-                  '--p': idx,
-                } as React.CSSProperties
-              }
-            >
-              <span>0</span>
-              <span>1</span>
-              <span>2</span>
-              <span>3</span>
-              <span>4</span>
-              <span>5</span>
-              <span>6</span>
-              <span>7</span>
-              <span>8</span>
-              <span>9</span>
-            </span>
-          </span>
-        ) : (
-          <span className="mark" key={idx} aria-hidden="true">
-            {ch}
-          </span>
-        ),
-      )}
-    </strong>
-  );
-}
-
-interface SlidingTabsProps<T extends string | number> {
-  ariaLabel: string;
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-}
-
-function SlidingTabs<T extends string | number>({
-  ariaLabel,
-  value,
-  options,
-  onChange,
-}: SlidingTabsProps<T>) {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const indRef = useRef<HTMLElement | null>(null);
-
-  useLayoutEffect(() => {
-    const wrap = wrapRef.current;
-    const ind = indRef.current;
-    if (!wrap || !ind) return;
-    const position = () => {
-      const sel = wrap.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-      if (!sel) return;
-      ind.style.left = `${sel.offsetLeft}px`;
-      ind.style.width = `${sel.offsetWidth}px`;
-    };
-    position();
-    window.addEventListener('resize', position);
-    return () => window.removeEventListener('resize', position);
-  }, [value, options]);
-
-  return (
-    <div className="tabs" role="tablist" aria-label={ariaLabel} ref={wrapRef}>
-      <i className="tab-indicator" ref={indRef} aria-hidden="true" />
-      {options.map((opt) => (
-        <button
-          key={String(opt.value)}
-          type="button"
-          role="tab"
-          aria-selected={value === opt.value}
-          onClick={() => onChange(opt.value)}
-        >
-          {opt.label}
-        </button>
-      ))}
-    </div>
-  );
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="kpi-spark" aria-hidden="true">
+      <polyline fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={pts.join(' ')} />
+    </svg>
+  )
 }
 
 function loadPrefs(): UiPrefs {
   const defaults: UiPrefs = {
-    lang: 'en',
+    lang: 'tr',
     narrow: false,
     animations: true,
+    privacy: false,
     selectedTools: { codex: true, claude: true, antigravity: true },
-  };
+  }
   try {
-    const raw = localStorage.getItem(PREFS_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<UiPrefs>;
-    const sel = parsed.selectedTools;
+    const raw = localStorage.getItem(PREFS_KEY)
+    if (!raw) {
+      const navLang = navigator.language?.toLowerCase() ?? ''
+      return { ...defaults, lang: navLang.startsWith('tr') ? 'tr' : 'en' }
+    }
+    const parsed = JSON.parse(raw) as Partial<UiPrefs>
+    const sel = parsed.selectedTools
     const nextSel: Record<ToolId, boolean> = {
       codex: sel?.codex !== false,
       claude: sel?.claude !== false,
       antigravity: sel?.antigravity !== false,
-    };
-    if (!nextSel.codex && !nextSel.claude && !nextSel.antigravity) {
-      nextSel.codex = true;
     }
+    if (!nextSel.codex && !nextSel.claude && !nextSel.antigravity) nextSel.codex = true
     return {
       lang: parsed.lang === 'tr' ? 'tr' : 'en',
       narrow: Boolean(parsed.narrow),
       animations: parsed.animations !== false,
+      privacy: Boolean(parsed.privacy),
       selectedTools: nextSel,
-    };
+    }
   } catch {
-    return defaults;
+    return defaults
   }
 }
 
-function resolveInitialMode(): Report['mode'] {
-  const urlMode = new URLSearchParams(window.location.search).get('mode');
-  if (urlMode === 'demo') return 'demo';
-  if (urlMode === 'local') return 'local';
+function resolveInitialMode(): 'local' | 'demo' {
+  const urlMode = new URLSearchParams(window.location.search).get('mode')
+  if (urlMode === 'demo') return 'demo'
+  if (urlMode === 'local') return 'local'
   try {
-    return localStorage.getItem(DEMO_CLEARED_KEY) === '1' ? 'local' : 'demo';
+    return localStorage.getItem(DEMO_CLEARED_KEY) === '1' ? 'local' : 'demo'
   } catch {
-    return 'demo';
+    return 'demo'
   }
 }
 
-function isValidReport(value: unknown): value is Report {
-  if (!value || typeof value !== 'object') return false;
-  const r = value as Partial<Report>;
-  if (r.mode !== 'local' && r.mode !== 'demo') return false;
-  if (r.days !== 1 && r.days !== 7) return false;
-  if (typeof r.generatedAt !== 'string') return false;
-  if (!Array.isArray(r.sources) || !Array.isArray(r.rows)) return false;
-  return true;
+function isValidReport(v: unknown): v is Report {
+  if (!v || typeof v !== 'object') return false
+  const r = v as Partial<Report>
+  return (
+    (r.mode === 'local' || r.mode === 'demo') &&
+    typeof r.generatedAt === 'string' &&
+    Array.isArray(r.sources) &&
+    Array.isArray(r.buckets) &&
+    Boolean(r.summary) &&
+    Boolean(r.weeklyShare)
+  )
 }
 
-function downloadCsv(filename: string, rows: (string | number)[][]) {
-  const csv = rows
-    .map((r) =>
-      r
-        .map((cell) => {
-          const s = String(cell);
-          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-        })
-        .join(','),
-    )
-    .join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+const DEFAULT_RECORD_FILTERS: RecordsFilterState = {
+  view: 'events',
+  source: 'all',
+  projectId: null,
+  model: null,
+  q: '',
+  bucketStart: null,
+  bucketEnd: null,
+  dayOfWeek: null,
+  hour: null,
+  sort: 'time',
+  dir: 'desc',
+  page: 1,
+  pageSize: 25,
 }
 
 export function App() {
-  const [prefs, setPrefs] = useState<UiPrefs>(loadPrefs);
-  const [page, setPage] = useState<PageId>('overview');
-  const [days, setDays] = useState<Report['days']>(7);
-  const [chartView, setChartView] = useState<ChartView>('daily');
-  const [mode, setMode] = useState<Report['mode']>(resolveInitialMode);
+  const [prefs, setPrefs] = useState<UiPrefs>(loadPrefs)
+  const [page, setPage] = useState<PageId>('overview')
+  const [mode, setMode] = useState<'local' | 'demo'>(resolveInitialMode)
+  const [range, setRange] = useState<RangeKey>('24h')
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo] = useState('')
 
-  const [report, setReport] = useState<Report | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [errorKind, setErrorKind] = useState<'network' | 'http' | 'invalid' | null>(null);
-  const [errorStatus, setErrorStatus] = useState<number | null>(null);
-  const [quotaCount, setQuotaCount] = useState<number>(mode === 'demo' ? 4 : 0);
+  const [report, setReport] = useState<Report | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [errorKind, setErrorKind] = useState<'network' | 'http' | 'invalid' | null>(null)
+  const [errorStatus, setErrorStatus] = useState<number | null>(null)
+  const [toolHint, setToolHint] = useState(false)
 
-  // Interactive drill-down filters
-  const [filterDay, setFilterDay] = useState<string | null>(null);
-  const [filterProject, setFilterProject] = useState<string | null>(null);
-  const [filterModel, setFilterModel] = useState<string | null>(null);
-  const [toolHintShown, setToolHintShown] = useState(false);
+  // Live Antigravity check state (strictly isolated by abort + session epoch + request ID!)
+  const [quotaChecking, setQuotaChecking] = useState(false)
+  const [quotaStale, setQuotaStale] = useState(false)
+  const [quotaError, setQuotaError] = useState(false)
+  const [liveQuotaOverride, setLiveQuotaOverride] = useState<{
+    capturedAt: string
+    rows: DialQuotaItem[]
+  } | null>(null)
 
-  // Projects & Records view controls
-  const [projectSearch, setProjectSearch] = useState('');
-  const [selectedProject, setSelectedProject] = useState<string | null>(null);
-  const [recordsSearch, setRecordsSearch] = useState('');
-  const [recordsSource, setRecordsSource] = useState<Source | 'all'>('all');
-  const [sortKey, setSortKey] = useState<SortKey>('date');
-  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  // Quick search palette (Ctrl/Cmd+K)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Sidebar animated pill refs
-  const navRef = useRef<HTMLElement | null>(null);
-  const glideRef = useRef<HTMLDivElement | null>(null);
-  const prevNavIdxRef = useRef<number>(0);
+  // Projects view state
+  const [projectSearch, setProjectSearch] = useState('')
+  const [projectTab, setProjectTab] = useState<'all' | 'fav'>('all')
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
-  // Fetch cancellation & race guard
-  const abortRef = useRef<AbortController | null>(null);
-  const reqIdRef = useRef<number>(0);
+  // Records explorer state
+  const [recordFilters, setRecordFilters] = useState<RecordsFilterState>(DEFAULT_RECORD_FILTERS)
 
-  const t = MESSAGES[prefs.lang];
-  const { selectedTools } = prefs;
+  // Share card modal & clear history confirmation
+  const [shareOpen, setShareOpen] = useState(false)
+  const [clearModalOpen, setClearModalOpen] = useState(false)
+  const [goalDraft, setGoalDraft] = useState<string>('250000')
+
+  // Request cancellation & mode session epoch guards
+  const abortRef = useRef<AbortController | null>(null)
+  const reqIdRef = useRef(0)
+  const modeSessionRef = useRef(0)
+  const quotaCtrlRef = useRef(createQuotaSessionController(mode))
+
+  const t = MESSAGES[prefs.lang]
+  const { selectedTools } = prefs
 
   const visibleTokenSources: Source[] = useMemo(() => {
-    const out: Source[] = [];
-    if (selectedTools.codex) out.push('codex');
-    if (selectedTools.claude) out.push('claude');
-    return out;
-  }, [selectedTools.codex, selectedTools.claude]);
+    const out: Source[] = []
+    if (selectedTools.codex) out.push('codex')
+    if (selectedTools.claude) out.push('claude')
+    return out
+  }, [selectedTools.codex, selectedTools.claude])
 
-  const activeToolCount = ALL_TOOLS.filter((id) => selectedTools[id]).length;
+  const activeToolCount = ALL_TOOLS.filter((id) => selectedTools[id]).length
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.lang = prefs.lang;
-    if (prefs.animations) root.removeAttribute('data-still');
-    else root.setAttribute('data-still', '');
+    const root = document.documentElement
+    root.lang = prefs.lang
+    if (prefs.animations) root.removeAttribute('data-still')
+    else root.setAttribute('data-still', '')
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
     } catch {
-      /* ignore storage errors */
+      /* ignore */
     }
-  }, [prefs]);
+  }, [prefs])
+
+  const reportSelection = useRef<{
+    range: RangeKey
+    mode: 'local' | 'demo'
+    privacy: boolean
+    custom?: { from: string; to: string }
+  }>({ range, mode, privacy: prefs.privacy })
 
   const fetchReport = useCallback(
-    async (nextDays: Report['days'], nextMode: Report['mode'], clearExisting: boolean) => {
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const reqId = ++reqIdRef.current;
+    async (
+      nextRange: RangeKey,
+      nextMode: 'local' | 'demo',
+      nextPrivacy: boolean,
+      clearExisting: boolean,
+      custom?: { from: string; to: string },
+    ) => {
+      reportSelection.current = { range: nextRange, mode: nextMode, privacy: nextPrivacy, custom }
+      abortRef.current?.abort()
+      const ctrl = new AbortController()
+      abortRef.current = ctrl
+      const reqId = ++reqIdRef.current
+      const session = modeSessionRef.current
 
       if (clearExisting) {
-        setRefreshing(false);
-        setReport(null);
-        setLoading(true);
+        setReport(null)
+        setLoading(true)
+        setRefreshing(false)
       } else {
-        setRefreshing(true);
+        setRefreshing(true)
       }
-      setErrorKind(null);
-      setErrorStatus(null);
+      setErrorKind(null)
+      setErrorStatus(null)
+
+      const qs = new URLSearchParams({
+        mode: nextMode,
+        range: nextRange,
+        privacy: nextPrivacy ? '1' : '0',
+      })
+      if (nextRange === 'custom' && custom?.from && custom?.to) {
+        qs.set('from', custom.from)
+        qs.set('to', custom.to)
+      }
 
       try {
-        const res = await fetch(`/api/report?days=${nextDays}&mode=${nextMode}`, {
-          signal: controller.signal,
+        const res = await fetch(`/api/report?${qs.toString()}`, {
+          signal: ctrl.signal,
           headers: { Accept: 'application/json' },
-        });
-        if (reqId !== reqIdRef.current) return;
+        })
+        if (ctrl.signal.aborted || reqId !== reqIdRef.current || session !== modeSessionRef.current) return
         if (!res.ok) {
-          setErrorKind('http');
-          setErrorStatus(res.status);
-          if (clearExisting) setReport(null);
-          return;
+          setErrorKind('http')
+          setErrorStatus(res.status)
+          if (clearExisting) setReport(null)
+          return
         }
-        const json: unknown = await res.json();
-        if (reqId !== reqIdRef.current) return;
-        if (!isValidReport(json) || json.mode !== nextMode || json.days !== nextDays) {
-          setErrorKind('invalid');
-          if (clearExisting) setReport(null);
-          return;
+        const json: unknown = await res.json()
+        if (ctrl.signal.aborted || reqId !== reqIdRef.current || session !== modeSessionRef.current) return
+        if (!isValidReport(json) || json.mode !== nextMode || json.range !== nextRange || json.privacy !== nextPrivacy) {
+          setErrorKind('invalid')
+          if (clearExisting) setReport(null)
+          return
         }
-        setReport(json);
+        setReport(json)
+        setGoalDraft(String(json.userState.dailyGoal.tokens))
+        setLiveQuotaOverride(null)
       } catch (err) {
-        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
-          return;
-        }
-        if (reqId !== reqIdRef.current) return;
-        setErrorKind('network');
-        if (clearExisting) setReport(null);
+        if (ctrl.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
+        if (reqId !== reqIdRef.current || session !== modeSessionRef.current) return
+        setErrorKind('network')
+        if (clearExisting) setReport(null)
       } finally {
-        if (reqId === reqIdRef.current) {
-          setLoading(false);
-          setRefreshing(false);
+        if (reqId === reqIdRef.current && session === modeSessionRef.current) {
+          setLoading(false)
+          setRefreshing(false)
         }
       }
     },
     [],
-  );
+  )
 
-  // Initial load on startup
+  // Quota and settings can finish after the user has changed filters.
+  const refreshSelectedReport = (clearExisting: boolean) => {
+    const selection = reportSelection.current
+    void fetchReport(selection.range, selection.mode, selection.privacy, clearExisting, selection.custom)
+  }
+
   useEffect(() => {
-    void fetchReport(7, mode, true);
+    void fetchReport(range, mode, prefs.privacy, true, customFrom && customTo ? { from: customFrom, to: customTo } : undefined)
     return () => {
-      abortRef.current?.abort();
-    };
+      abortRef.current?.abort()
+      quotaCtrlRef.current.dispose()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [])
 
-  /** One-click permanent clear of initial Demo onboarding data -> switches cleanly to local. */
-  const handleClearDemo = () => {
-    abortRef.current?.abort();
-    try {
-      localStorage.setItem(DEMO_CLEARED_KEY, '1');
-    } catch {
-      /* ignore */
-    }
-    if (window.location.search.includes('mode=demo')) {
-      window.history.replaceState(null, '', window.location.pathname);
-    }
-    setMode('local');
-    setQuotaCount(0);
-    setFilterDay(null);
-    setFilterProject(null);
-    setFilterModel(null);
-    setSelectedProject(null);
-    void fetchReport(days, 'local', true);
-  };
-
-  const handleDaysChange = (nextDays: Report['days']) => {
-    if (nextDays === days) return;
-    abortRef.current?.abort();
-    setDays(nextDays);
-    setFilterDay(null);
-    void fetchReport(nextDays, mode, true);
-  };
-
-  const handleRefresh = () => {
-    void fetchReport(days, mode, report === null);
-  };
-
-  const toggleTool = (tool: ToolId) => {
-    const currentlyOn = selectedTools[tool];
-    if (currentlyOn && activeToolCount <= 1) {
-      setToolHintShown(true);
-      setTimeout(() => setToolHintShown(false), 2400);
-      return;
-    }
-    setToolHintShown(false);
-    setFilterDay(null);
-    setFilterProject(null);
-    setFilterModel(null);
-    setRecordsSource('all');
-    setPrefs((p) => ({
-      ...p,
-      selectedTools: {
-        ...p.selectedTools,
-        [tool]: !p.selectedTools[tool],
-      },
-    }));
-  };
-
-  // Global keyboard shortcut Ctrl+B / Cmd+B
+  // Keyboard shortcuts: Ctrl/Cmd+B (sidebar) & Ctrl/Cmd+K (search) & Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        setPrefs((p) => ({ ...p, narrow: !p.narrow }));
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  /* Filter report rows & sources strictly by selected tools (Codex / Claude) */
-  const rawSourceTotals = useMemo(() => {
-    const acc: Record<Source, number> = { codex: 0, claude: 0 };
-    if (report) {
-      for (const row of report.rows) {
-        acc[row.source] += row.tokens;
+        e.preventDefault()
+        setPrefs((p) => ({ ...p, narrow: !p.narrow }))
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearchOpen(true)
+        searchInputRef.current?.focus()
+      } else if (e.key === 'Escape' && searchOpen) {
+        setSearchOpen(false)
+        searchInputRef.current?.blur()
       }
     }
-    return acc;
-  }, [report]);
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [searchOpen])
 
-  const visibleRows = useMemo(() => {
-    if (!report) return [];
-    return report.rows.filter((r) => selectedTools[r.source]);
-  }, [report, selectedTools]);
+  const handleRangeChange = (next: RangeKey, custom?: { from: string; to: string }) => {
+    if (next === 'custom' && custom) {
+      setCustomFrom(custom.from)
+      setCustomTo(custom.to)
+    }
+    setRange(next)
+    setRecordFilters((f) => ({ ...f, bucketStart: null, bucketEnd: null, dayOfWeek: null, hour: null, page: 1 }))
+    void fetchReport(
+      next,
+      mode,
+      prefs.privacy,
+      true,
+      next === 'custom' ? (custom ?? { from: customFrom, to: customTo }) : undefined,
+    )
+  }
 
-  const visibleSourceStates = useMemo(() => {
-    if (!report) return [];
-    return report.sources.filter((s) => selectedTools[s.id]);
-  }, [report, selectedTools]);
+  const switchMode = (next: 'local' | 'demo') => {
+    // Invalidate ALL in-flight report & quota requests immediately before transitioning modes
+    modeSessionRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    quotaCtrlRef.current.switchMode(next)
 
-  const navItems: { id: PageId; label: string; icon: string; badge?: number }[] = useMemo(
-    () => [
-      { id: 'overview', label: t.nav.overview, icon: ICONS.overview },
-      {
-        id: 'projects',
-        label: t.nav.projects,
-        icon: ICONS.projects,
-        badge: report ? new Set(visibleRows.map((r) => r.project)).size : undefined,
+    try {
+      localStorage.setItem(DEMO_CLEARED_KEY, next === 'local' ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+    const url = new URL(window.location.href)
+    url.searchParams.set('mode', next)
+    window.history.replaceState(null, '', url)
+    setMode(next)
+    setQuotaChecking(false)
+    setQuotaStale(false)
+    setQuotaError(false)
+    setLiveQuotaOverride(null)
+    setRecordFilters(DEFAULT_RECORD_FILTERS)
+    setSelectedProjectId(null)
+    setPage('overview')
+    window.scrollTo(0, 0)
+    void fetchReport(range, next, prefs.privacy, true, customFrom && customTo ? { from: customFrom, to: customTo } : undefined)
+  }
+
+  const togglePrivacy = () => {
+    const nextPrivacy = !prefs.privacy
+    setPrefs((p) => ({ ...p, privacy: nextPrivacy }))
+    setRenamingId(null)
+    void fetchReport(range, mode, nextPrivacy, true, customFrom && customTo ? { from: customFrom, to: customTo } : undefined)
+  }
+
+  const handleRefresh = () => {
+    void fetchReport(
+      range,
+      mode,
+      prefs.privacy,
+      report === null,
+      customFrom && customTo ? { from: customFrom, to: customTo } : undefined,
+    )
+  }
+
+  const toggleTool = (tool: ToolId) => {
+    if (selectedTools[tool] && activeToolCount <= 1) {
+      setToolHint(true)
+      setTimeout(() => setToolHint(false), 2200)
+      return
+    }
+    setToolHint(false)
+    setPrefs((p) => ({
+      ...p,
+      selectedTools: { ...p.selectedTools, [tool]: !p.selectedTools[tool] },
+    }))
+  }
+
+  // On-demand Antigravity quota check: strictly guarded by session-scoped controller!
+  const handleCheckAntigravity = async () => {
+    setQuotaError(false)
+    await quotaCtrlRef.current.check({
+      fetcher: async (signal) => {
+        const res = await fetch('/api/antigravity', {
+          method: 'POST',
+          headers: { 'X-Tokenlark': 'quota' },
+          signal,
+        })
+        if (!res.ok) throw new Error('quota')
+        return (await res.json()) as QuotaRow[]
       },
-      {
-        id: 'records',
-        label: t.nav.records,
-        icon: ICONS.records,
-        badge: report ? visibleRows.length : undefined,
+      onCheckingChange: setQuotaChecking,
+      onSuccess: (capturedAt, rows) => {
+        setLiveQuotaOverride({
+          capturedAt,
+          rows: rows.map((r) => ({ ...r, expired: Boolean(r.reset && Date.parse(r.reset) < Date.now()) })),
+        })
+        setQuotaStale(false)
       },
-      { id: 'settings', label: t.nav.settings, icon: ICONS.settings },
-    ],
-    [t, report, visibleRows],
-  );
+      onRefreshLocal: () => refreshSelectedReport(false),
+      onError: (hasPrior) => {
+        setQuotaError(true)
+        if (hasPrior) setQuotaStale(true)
+      },
+      hasPriorReading: () =>
+        (liveQuotaOverride?.rows.length ?? 0) > 0 || (report?.quota.antigravity.latest.length ?? 0) > 0,
+    })
+  }
 
-  // Measure and animate curved sidebar cutout pill
-  useLayoutEffect(() => {
-    const navEl = navRef.current;
-    if (!navEl) return;
-    const activeIdx = navItems.findIndex((it) => it.id === page);
-    const buttons = navEl.querySelectorAll<HTMLButtonElement>('button.nav-item');
-    const target = buttons[activeIdx];
-    if (!target) return;
-
-    const update = () => {
-      const top = target.offsetTop;
-      const bottom = Math.max(0, navEl.offsetHeight - (top + target.offsetHeight));
-      const way = activeIdx >= prevNavIdxRef.current ? 'down' : 'up';
-      navEl.setAttribute('data-way', way);
-      navEl.style.setProperty('--top', `${top}px`);
-      navEl.style.setProperty('--bottom', `${bottom}px`);
-      prevNavIdxRef.current = activeIdx;
-      requestAnimationFrame(() => navEl.setAttribute('data-ready', 'true'));
-    };
-
-    update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, [page, navItems, prefs.narrow]);
-
-  /* Derived aggregates strictly summing row.tokens for selected sources */
-  const dayKeys = useMemo(
-    () => buildLocalDayWindow(report?.days ?? days, report?.generatedAt),
-    [report?.days, report?.generatedAt, days],
-  );
-
-  const dailyPoints: DailyPoint[] = useMemo(() => {
-    const map = new Map<string, DailyPoint>();
-    for (const key of dayKeys) {
-      map.set(key, {
-        date: key,
-        total: 0,
-        bySource: { codex: 0, claude: 0 },
-        hasRecords: false,
-      });
+  const postSettings = async (body: Record<string, unknown>) => {
+    if (quotaCtrlRef.current.getMode() === 'demo') return
+    const session = modeSessionRef.current
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Tokenlark': 'control' },
+      body: JSON.stringify(body),
+    })
+    if (res.ok && session === modeSessionRef.current && quotaCtrlRef.current.getMode() === 'local') {
+      refreshSelectedReport(false)
     }
-    for (const row of visibleRows) {
-      const entry = map.get(row.date);
-      if (!entry) continue;
-      entry.total += row.tokens;
-      entry.bySource[row.source] += row.tokens;
-      entry.hasRecords = true;
+  }
+
+  const clearHistory = async (scope: 'usage' | 'quota' | 'all') => {
+    if (quotaCtrlRef.current.getMode() === 'demo') return
+    const session = modeSessionRef.current
+    const res = await fetch('/api/history/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Tokenlark': 'control' },
+      body: JSON.stringify({ scope, confirm: true }),
+    })
+    if (res.ok && session === modeSessionRef.current && quotaCtrlRef.current.getMode() === 'local') {
+      if (scope === 'quota' || scope === 'all') setLiveQuotaOverride(null)
+      setClearModalOpen(false)
+      refreshSelectedReport(true)
     }
-    return dayKeys.map((k) => map.get(k)!);
-  }, [dayKeys, visibleRows]);
+  }
 
-  const missingDays = useMemo(
-    () => dailyPoints.filter((d) => !d.hasRecords).map((d) => d.date),
-    [dailyPoints],
-  );
+  const openRecordsWith = (patch: Partial<RecordsFilterState>) => {
+    setRecordFilters({
+      ...DEFAULT_RECORD_FILTERS,
+      source: visibleTokenSources.length === 1 ? visibleTokenSources[0] : 'all',
+      ...patch,
+      page: 1,
+    })
+    setPage('records')
+    window.scrollTo({ top: 0, behavior: prefs.animations ? 'smooth' : 'auto' })
+  }
 
-  const activeDaysCount = dailyPoints.length - missingDays.length;
+  const handleTimelineSelectBucket = (bucket: ReportBucket) => {
+    openRecordsWith({
+      view: 'events',
+      bucketStart: bucket.start,
+      bucketEnd: bucket.end,
+    })
+  }
 
-  const visibleSourceTotals = useMemo(() => {
-    const acc: Record<Source, number> = { codex: 0, claude: 0 };
-    for (const row of visibleRows) {
-      acc[row.source] += row.tokens;
+  const handleNoteAction = (act: InsightNoteAction) => {
+    if (act.kind === 'bucket' && act.bucketStart && act.bucketEnd) {
+      openRecordsWith({ bucketStart: act.bucketStart, bucketEnd: act.bucketEnd })
+    } else if (act.kind === 'project' && act.projectId) {
+      setSelectedProjectId(act.projectId)
+      setPage('projects')
+    } else if (act.kind === 'limits') {
+      setPage('limits')
+    } else {
+      setPage('records')
     }
-    return acc;
-  }, [visibleRows]);
+  }
 
-  const totalVisibleTokens = visibleSourceTotals.codex + visibleSourceTotals.claude;
+  // Exact integer aggregates strictly derived from deduplicated per-source backend counters
+  const visibleTokensTotal = useMemo(() => {
+    if (!report) return 0
+    return visibleTokenSources.reduce((s, src) => s + report.summary.bySource[src], 0)
+  }, [report, visibleTokenSources])
 
-  const filteredOverviewRows = useMemo(() => {
-    return visibleRows
-      .filter((row) => {
-        if (filterDay && row.date !== filterDay) return false;
-        if (filterProject && row.project !== filterProject) return false;
-        if (filterModel && row.model !== filterModel) return false;
-        return true;
+  const visibleEventsTotal = useMemo(() => {
+    if (!report) return 0
+    return visibleTokenSources.reduce((s, src) => s + report.summary.eventsBySource[src], 0)
+  }, [report, visibleTokenSources])
+
+  // Exact per-tool previous-period comparison matching active selected tools
+  const visiblePrevious: SourcePeriodComparison | null = useMemo(() => {
+    if (!report || !report.previous || report.range === 'all' || visibleTokenSources.length === 0) return null
+    if (visibleTokenSources.length === 2) {
+      return {
+        totalTokens: report.previous.totalTokens,
+        totalEvents: report.previous.totalEvents,
+        deltaTokens: report.previous.deltaTokens,
+        deltaPct: report.previous.deltaPct,
+        status: report.previous.status,
+        missingBuckets: report.previous.missingBuckets,
+      }
+    }
+    return report.previous.bySource[visibleTokenSources[0]]
+  }, [report, visibleTokenSources])
+
+  const visibleMissingBuckets = useMemo(() => {
+    if (!report) return 0
+    return report.buckets.filter((b) => !visibleTokenSources.some((src) => b.hasDataBySource[src])).length
+  }, [report, visibleTokenSources])
+
+  const visibleProjects = useMemo(() => {
+    if (!report) return []
+    return report.projects
+      .map((p) => {
+        const tokens = visibleTokenSources.reduce((s, src) => s + p.bySource[src], 0)
+        const events = visibleTokenSources.reduce((s, src) => s + p.eventsBySource[src], 0)
+        return { ...p, visibleTokens: tokens, visibleEvents: events }
       })
-      .sort((a, b) => b.date.localeCompare(a.date) || b.tokens - a.tokens);
-  }, [visibleRows, filterDay, filterProject, filterModel]);
+      .filter((p) => p.visibleEvents > 0)
+      .sort((a, b) => b.visibleTokens - a.visibleTokens || b.visibleEvents - a.visibleEvents)
+  }, [report, visibleTokenSources])
 
-  const displayedHeroTokens = useMemo(
-    () => filteredOverviewRows.reduce((sum, r) => sum + r.tokens, 0),
-    [filteredOverviewRows],
-  );
+  const visibleModels = useMemo(() => {
+    if (!report) return []
+    return report.models
+      .map((m) => ({
+        ...m,
+        visibleTokens: visibleTokenSources.reduce((s, src) => s + m.bySource[src], 0),
+        visibleEvents: visibleTokenSources.reduce((s, src) => s + m.eventsBySource[src], 0),
+      }))
+      .filter((m) => m.visibleEvents > 0)
+      .sort((a, b) => b.visibleTokens - a.visibleTokens || b.visibleEvents - a.visibleEvents)
+  }, [report, visibleTokenSources])
 
-  const peakDay = useMemo(() => {
-    let best: DailyPoint | null = null;
-    for (const d of dailyPoints) {
-      if (!d.hasRecords) continue;
-      if (!best || d.total > best.total) best = d;
+  const kpiSparkValues = useMemo(() => {
+    if (!report) return []
+    return report.buckets.map((b) => visibleTokenSources.reduce((s, src) => s + b.bySource[src], 0))
+  }, [report, visibleTokenSources])
+
+  const kpiEventSparkValues = useMemo(() => {
+    if (!report) return []
+    return report.buckets.map((b) => visibleTokenSources.reduce((s, src) => s + b.eventsBySource[src], 0))
+  }, [report, visibleTokenSources])
+
+  const dialItems: DialQuotaItem[] = useMemo(() => {
+    if (mode === 'local' && liveQuotaOverride) return liveQuotaOverride.rows
+    return report?.quota.antigravity.latest ?? []
+  }, [mode, liveQuotaOverride, report])
+
+  const dialCapturedAt =
+    (mode === 'local' && liveQuotaOverride ? liveQuotaOverride.capturedAt : null) ??
+    report?.quota.antigravity.latestCapturedAt ??
+    null
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR')
+    if (!report || !q) return { projects: [], models: [] }
+    return {
+      projects: report.projects.filter((p) => p.name.toLocaleLowerCase('tr-TR').includes(q)).slice(0, 5),
+      models: report.models.filter((m) => m.model.toLocaleLowerCase('tr-TR').includes(q)).slice(0, 5),
     }
-    return best;
-  }, [dailyPoints]);
+  }, [report, searchQuery])
 
-  const modelBreakdown = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const row of visibleRows) {
-      if (filterDay && row.date !== filterDay) continue;
-      map.set(row.model, (map.get(row.model) ?? 0) + row.tokens);
+  const goalInfo = useMemo(() => {
+    if (!report || !report.userState.dailyGoal.enabled || report.userState.dailyGoal.tokens <= 0) return null
+    const pct = Math.round((report.summary.todayTokens / report.userState.dailyGoal.tokens) * 100)
+    return {
+      today: report.summary.todayTokens,
+      target: report.userState.dailyGoal.tokens,
+      pct,
     }
-    return [...map.entries()]
-      .map(([model, tokens]) => ({ model, tokens }))
-      .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
-  }, [visibleRows, filterDay]);
+  }, [report])
 
-  const projectBreakdown = useMemo(() => {
-    const map = new Map<
-      string,
-      { project: string; tokens: number; rowCount: number; daily: Map<string, number> }
-    >();
-    for (const row of visibleRows) {
-      let item = map.get(row.project);
-      if (!item) {
-        item = { project: row.project, tokens: 0, rowCount: 0, daily: new Map() };
-        map.set(row.project, item);
+  const deltaSubtitleText = useMemo(() => {
+    if (!report || !visiblePrevious || report.range === 'all') return ''
+    if (visiblePrevious.status === 'ok' && visiblePrevious.deltaPct !== null) {
+      const sign = visiblePrevious.deltaTokens > 0 ? '+' : ''
+      return `${sign}${visiblePrevious.deltaPct}% ${t.overview.deltaVsPrev}`
+    }
+    if (visiblePrevious.status === 'new') return t.overview.deltaNew
+    return t.overview.deltaNoComparison
+  }, [report, visiblePrevious, t])
+
+  const favorites = report?.userState.favoriteProjects ?? []
+  const savedFilters = report?.userState.savedFilters ?? []
+
+  const toggleFavorite = (projectId: string) => {
+    const next = favorites.includes(projectId)
+      ? favorites.filter((id) => id !== projectId)
+      : [...favorites, projectId]
+    void postSettings({ favoriteProjects: next })
+  }
+
+  const handleSaveFilter = (name: string) => {
+    const newFilter: SavedFilter = {
+      id: `flt_${Date.now().toString(36)}`,
+      name,
+      range,
+      source: recordFilters.source,
+      projectId: recordFilters.projectId,
+      model: recordFilters.model,
+    }
+    void postSettings({ savedFilters: [...savedFilters, newFilter] })
+  }
+
+  const handleApplySavedFilter = (sf: SavedFilter) => {
+    if (sf.range !== range && sf.range !== 'custom') {
+      handleRangeChange(sf.range)
+    }
+    setRecordFilters((f) => ({
+      ...f,
+      source: sf.source,
+      projectId: sf.projectId,
+      model: sf.model,
+      page: 1,
+    }))
+  }
+
+  const handleDeleteSavedFilter = (id: string) => {
+    void postSettings({ savedFilters: savedFilters.filter((f) => f.id !== id) })
+  }
+
+  const errorMessage =
+    errorKind === 'http' && errorStatus !== null
+      ? t.states.errorHttp(errorStatus)
+      : errorKind === 'invalid'
+        ? t.states.errorInvalid
+        : t.states.errorNetwork
+
+  const partialSources = report?.sources.filter((s) => selectedTools[s.id] && (s.status !== 'ok' || s.skipped > 0)) ?? []
+
+  const navItems: { id: PageId; label: string; icon: string; section: 'workspace' | 'analysis' | 'system'; badge?: number }[] = [
+    { id: 'overview', label: t.nav.overview, icon: ICONS.overview, section: 'workspace' },
+    { id: 'projects', label: t.nav.projects, icon: ICONS.projects, section: 'analysis', badge: visibleProjects.length || undefined },
+    { id: 'records', label: t.nav.records, icon: ICONS.records, section: 'analysis', badge: report ? visibleEventsTotal : undefined },
+    { id: 'limits', label: t.nav.limits, icon: ICONS.limits, section: 'analysis', badge: dialItems.length || undefined },
+    { id: 'settings', label: t.nav.settings, icon: ICONS.settings, section: 'system' },
+  ]
+
+  const activeProject = useMemo(() => {
+    const list = visibleProjects.filter((p) => {
+      if (projectTab === 'fav' && !favorites.includes(p.projectId)) return false
+      if (projectSearch.trim() && !p.name.toLocaleLowerCase('tr-TR').includes(projectSearch.trim().toLocaleLowerCase('tr-TR'))) {
+        return false
       }
-      item.tokens += row.tokens;
-      item.rowCount += 1;
-      item.daily.set(row.date, (item.daily.get(row.date) ?? 0) + row.tokens);
-    }
-    return [...map.values()].sort((a, b) => b.tokens - a.tokens || a.project.localeCompare(b.project));
-  }, [visibleRows]);
+      return true
+    })
+    const current = list.find((p) => p.projectId === selectedProjectId) ?? list[0] ?? null
+    return { list, current }
+  }, [visibleProjects, projectTab, favorites, projectSearch, selectedProjectId])
 
-  const partialSources = useMemo(
-    () => visibleSourceStates.filter((s) => s.status !== 'ok' || s.skipped > 0),
-    [visibleSourceStates],
-  );
-
-  const totalSkipped = useMemo(
-    () => visibleSourceStates.reduce((sum, s) => sum + s.skipped, 0),
-    [visibleSourceStates],
-  );
-
-  const okSourceCount = useMemo(
-    () => visibleSourceStates.filter((s) => s.status === 'ok').length,
-    [visibleSourceStates],
-  );
-
-  const hasOverviewFilters = Boolean(filterDay || filterProject || filterModel);
-
-  const clearOverviewFilters = () => {
-    setFilterDay(null);
-    setFilterProject(null);
-    setFilterModel(null);
-  };
-
-  const errorMessage = useMemo(() => {
-    if (errorKind === 'http' && errorStatus !== null) return t.states.errorHttp(errorStatus);
-    if (errorKind === 'invalid') return t.states.errorInvalid;
-    return t.states.errorNetwork;
-  }, [errorKind, errorStatus, t]);
-
-  /* Records view filtered & sorted */
-  const recordsFiltered = useMemo(() => {
-    const q = recordsSearch.trim().toLowerCase();
-    const list = visibleRows.filter((r) => {
-      if (recordsSource !== 'all' && r.source !== recordsSource) return false;
-      if (!q) return true;
-      return (
-        r.project.toLowerCase().includes(q) ||
-        r.model.toLowerCase().includes(q) ||
-        r.source.toLowerCase().includes(q) ||
-        r.date.toLowerCase().includes(q)
-      );
-    });
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return list.sort((a, b) => {
-      if (sortKey === 'tokens') return (a.tokens - b.tokens) * dir;
-      return a[sortKey].localeCompare(b[sortKey]) * dir;
-    });
-  }, [visibleRows, recordsSearch, recordsSource, sortKey, sortDir]);
-
-  const recordsFilteredTokens = useMemo(
-    () => recordsFiltered.reduce((sum, r) => sum + r.tokens, 0),
-    [recordsFiltered],
-  );
-
-  const toggleSort = (key: SortKey) => {
-    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else {
-      setSortKey(key);
-      setSortDir(key === 'tokens' || key === 'date' ? 'desc' : 'asc');
-    }
-  };
-
-  const pageTitle =
-    page === 'overview'
-      ? t.overview.title
-      : page === 'projects'
-        ? t.projects.title
-        : page === 'records'
-          ? t.records.title
-          : t.settings.title;
-
-  /* Active project for Projects view */
-  const filteredProjectList = useMemo(() => {
-    const q = projectSearch.trim().toLowerCase();
-    if (!q) return projectBreakdown;
-    return projectBreakdown.filter((p) => p.project.toLowerCase().includes(q));
-  }, [projectBreakdown, projectSearch]);
-
-  const activeProjectEntry = useMemo(() => {
-    if (!filteredProjectList.length) return null;
-    return filteredProjectList.find((p) => p.project === selectedProject) ?? filteredProjectList[0];
-  }, [filteredProjectList, selectedProject]);
-
-  const activeProjectDaily: DailyPoint[] = useMemo(() => {
-    if (!activeProjectEntry) return [];
-    const map = new Map<string, DailyPoint>();
-    for (const k of dayKeys) {
-      map.set(k, { date: k, total: 0, bySource: { codex: 0, claude: 0 }, hasRecords: false });
-    }
-    for (const row of visibleRows) {
-      if (row.project !== activeProjectEntry.project) continue;
-      const entry = map.get(row.date);
-      if (!entry) continue;
-      entry.total += row.tokens;
-      entry.bySource[row.source] += row.tokens;
-      entry.hasRecords = true;
-    }
-    return dayKeys.map((k) => map.get(k)!);
-  }, [activeProjectEntry, visibleRows, dayKeys]);
-
-  const activeProjectRows = useMemo(() => {
-    if (!activeProjectEntry) return [];
-    return visibleRows
-      .filter((r) => r.project === activeProjectEntry.project)
-      .sort((a, b) => b.date.localeCompare(a.date) || b.tokens - a.tokens);
-  }, [activeProjectEntry, visibleRows]);
-
-  const activeProjectModels = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const r of activeProjectRows) {
-      map.set(r.model, (map.get(r.model) ?? 0) + r.tokens);
-    }
-    return [...map.entries()]
-      .map(([model, tokens]) => ({ model, tokens }))
-      .sort((a, b) => b.tokens - a.tokens);
-  }, [activeProjectRows]);
-
-  /* Tool selector bar (Codex / Claude / Antigravity) */
-  const renderToolSelector = () => {
-    if (page === 'settings') return null;
+  const renderToolBar = () => {
+    if (page === 'settings') return null
     return (
-      <section className="tool-bar" aria-label={t.controls.toolsGroupLabel}>
-        <div className="tool-bar-head">
-          <b>{t.tools.heading}</b>
-          <span>{t.tools.activeCount(activeToolCount, ALL_TOOLS.length)}</span>
-        </div>
-
-        <div className="tool-pills">
+      <section className="tool-strip" aria-label={t.controls.toolsGroupLabel}>
+        <div className="tool-strip-pills">
           {ALL_TOOLS.map((toolId) => {
-            const pressed = selectedTools[toolId];
-            const availability = report?.sources.find(src => src.id === toolId)?.status;
-            const subValue =
+            const active = selectedTools[toolId]
+            const srcState = report?.sources.find((s) => s.id === toolId)?.status
+            const sub =
               toolId === 'antigravity'
-                ? quotaCount > 0
-                  ? t.tools.quotaBadge(quotaCount)
+                ? dialItems.length > 0
+                  ? t.tools.quotaBadge(dialItems.length)
                   : t.tools.checkQuotaShort
                 : report
-                  ? availability === 'missing' || availability === 'error'
-                    ? t.statusLabels[availability]
-                    : t.tools.tokensShort(formatTokensCompact(rawSourceTotals[toolId], prefs.lang))
-                  : t.tools.subLabels[toolId];
+                  ? srcState === 'missing' || srcState === 'error'
+                    ? t.statusLabels[srcState]
+                    : t.tools.tokensShort(formatTokensCompact(report.summary.bySource[toolId], prefs.lang))
+                  : t.tools.subLabels[toolId]
 
             return (
               <button
                 key={toolId}
                 type="button"
-                className="tool-pill"
-                data-tool={toolId}
-                aria-pressed={pressed}
-                style={{ '--tool-color': TOOL_COLORS[toolId] } as React.CSSProperties}
+                className="tool-chip"
+                aria-pressed={active}
+                style={{ '--tool-accent': TOOL_COLORS[toolId] } as React.CSSProperties}
                 onClick={() => toggleTool(toolId)}
               >
-                <span className="tool-pill-dot">
-                  <Icon d={ICONS[toolId]} size={14} />
+                <span className="tool-chip-badge">
+                  <Icon d={ICONS[toolId]} size={13} />
                 </span>
-                <span className="tool-pill-copy">
+                <span className="tool-chip-text">
                   <strong>{TOOL_LABELS[toolId]}</strong>
-                  <small>{subValue}</small>
-                </span>
-                <span className="tool-pill-check" aria-hidden="true">
-                  {pressed && <Icon d={ICONS.check} size={11} />}
+                  <small>{sub}</small>
                 </span>
               </button>
-            );
+            )
           })}
         </div>
-
-        {toolHintShown && (
-          <span className="tool-hint" role="status">
+        {toolHint && (
+          <span className="tool-hint-pill" role="status">
             {t.tools.atLeastOne}
           </span>
         )}
       </section>
-    );
-  };
+    )
+  }
 
-  const renderOverviewView = (rep: Report) => {
-    const maxModel = modelBreakdown.length ? modelBreakdown[0].tokens : 1;
-    const maxProject = projectBreakdown.length ? projectBreakdown[0].tokens : 1;
-    const showTokenCharts = visibleTokenSources.length > 0;
+  const renderOverview = (rep: Report) => {
+    const showTokens = visibleTokenSources.length > 0
+    const showAntigravity = selectedTools.antigravity
+    const antigravityOnly = !showTokens && showAntigravity
 
-    return (
-      <div className="grid">
-        {showTokenCharts && (
-          <>
-            {/* 1. Hero Total Tokens & Daily/Cumulative Dual Chart (span 8) */}
-            <section className="panel hero-card" style={{ '--in': '0s' } as React.CSSProperties}>
-              <header>
-                <div className="figure">
-                  <RollingNumber value={formatTokens(displayedHeroTokens, prefs.lang)} />
-                  <p>{t.overview.totalTokensSubtitle(rep.days, activeDaysCount, missingDays.length)}</p>
-                </div>
-
-                <div className="hero-controls">
-                  <SlidingTabs
-                    ariaLabel={t.controls.chartViewLabel}
-                    value={chartView}
-                    options={[
-                      { value: 'daily', label: t.controls.dailyView },
-                      { value: 'cumulative', label: t.controls.cumulativeView },
-                    ]}
-                    onChange={(v) => setChartView(v)}
-                  />
-                </div>
-              </header>
-
-              {hasOverviewFilters && (
-                <div className="active-filters">
-                  {filterDay && (
-                    <button type="button" className="filter-chip" onClick={() => setFilterDay(null)}>
-                      {t.overview.dayFilterLabel(formatLocalDayShort(filterDay, prefs.lang))} ×
-                    </button>
-                  )}
-                  {filterProject && (
-                    <button
-                      type="button"
-                      className="filter-chip"
-                      onClick={() => setFilterProject(null)}
-                    >
-                      {filterProject} ×
-                    </button>
-                  )}
-                  {filterModel && (
-                    <button type="button" className="filter-chip" onClick={() => setFilterModel(null)}>
-                      {filterModel} ×
-                    </button>
-                  )}
-                  <button type="button" className="plain" onClick={clearOverviewFilters}>
-                    {t.controls.clearFilter}
-                  </button>
-                </div>
-              )}
-
-              {chartView === 'daily' ? (
-                <DailyUsageChart
-                  key={`daily-${visibleTokenSources.join('-')}-${days}-${mode}`}
-                  daily={dailyPoints}
-                  visibleSources={visibleTokenSources}
-                  activeDay={filterDay}
-                  onSelectDay={(d) => setFilterDay((cur) => (cur === d ? null : d))}
-                  lang={prefs.lang}
-                  t={t}
-                />
-              ) : (
-                <CumulativeMultiLineChart
-                  key={`cum-${visibleTokenSources.join('-')}-${days}-${mode}`}
-                  daily={dailyPoints}
-                  visibleSources={visibleTokenSources}
-                  lang={prefs.lang}
-                  t={t}
-                />
-              )}
-
-              <div className="legend">
-                {visibleTokenSources.map((src) => (
-                  <span key={src} className="legend-item">
-                    <i className="dot-swatch" style={{ background: SOURCE_COLORS[src] }} />
-                    {SOURCE_LABELS[src]}
-                  </span>
-                ))}
-              </div>
-            </section>
-
-            {/* 2. Marigold Coverage & Cumulative Pace Card (span 4) */}
-            <section className="panel accent-card" style={{ '--in': '0.05s' } as React.CSSProperties}>
-              <header>
-                <h2>{t.overview.coverageHeading}</h2>
-              </header>
-              <div className="figure">
-                <RollingNumber value={t.overview.activeDaysRatio(activeDaysCount, dailyPoints.length)} />
-                <p>
-                  {peakDay
-                    ? t.overview.peakDay(
-                        formatLocalDayShort(peakDay.date, prefs.lang),
-                        formatTokens(peakDay.total, prefs.lang),
-                      )
-                    : t.overview.noPeakDay}
-                </p>
-              </div>
-              <CumulativePaceChart
-                key={`pace-${visibleTokenSources.join('-')}-${days}-${mode}`}
-                daily={dailyPoints}
-                lang={prefs.lang}
-                t={t}
-              />
-            </section>
-          </>
-        )}
-
-        {/* 3. Antigravity Quota Studio Panel (shown whenever Antigravity is selected) */}
-        {selectedTools.antigravity && (
-          <Quota
-            key={`quota-${mode}`}
-            sample={mode === 'demo'}
-            lang={prefs.lang}
-            t={t}
-            onCountChange={setQuotaCount}
-          />
-        )}
-
-        {!showTokenCharts && (
-          <section className="panel" style={{ gridColumn: '1 / -1', '--in': '0.12s' } as React.CSSProperties}>
-            <p className="hint">{t.overview.antigravityOnlyNote}</p>
-          </section>
-        )}
-
-        {showTokenCharts && (
-          <>
-            {/* 4. Model Breakdown + Proportional Share Meter (span 5) */}
-            <section className="panel models-card" style={{ '--in': '0.12s' } as React.CSSProperties}>
-              <header>
-                <h2>{t.overview.modelsHeading}</h2>
-              </header>
-              {modelBreakdown.length ? (
-                <>
-                  <div className="meter" aria-hidden="true">
-                    <div className="meter-bar">
-                      {modelBreakdown.slice(0, 5).map((item, idx) => (
-                        <i
-                          key={item.model}
-                          style={
-                            {
-                              flexGrow: Math.max(1, item.tokens),
-                              background: MODEL_METER_COLORS[idx % MODEL_METER_COLORS.length],
-                              '--i': idx,
-                            } as React.CSSProperties
-                          }
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <ul className="ranks">
-                    {modelBreakdown.slice(0, 6).map((item, idx) => {
-                      const pct = (maxModel > 0 ? (item.tokens / maxModel) * 100 : 0);
-                      return (
-                        <li key={item.model}>
-                          <button
-                            type="button"
-                            aria-pressed={filterModel === item.model}
-                            title={item.model}
-                            onClick={() =>
-                              setFilterModel((cur) => (cur === item.model ? null : item.model))
-                            }
-                          >
-                            <span className="rank-label mono-label">{item.model}</span>
-                            <em>{formatTokens(item.tokens, prefs.lang)}</em>
-                            <i>
-                              <b
-                                style={
-                                  {
-                                    width: `${pct.toFixed(1)}%`,
-                                    '--i': idx,
-                                  } as React.CSSProperties
-                                }
-                              />
-                            </i>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </>
-              ) : (
-                <p className="empty">{t.overview.noModels}</p>
-              )}
-            </section>
-
-            {/* 5. Source Split Donut (span 4 — ONLY selected token sources) */}
-            <section className="panel donut-card" style={{ '--in': '0.16s' } as React.CSSProperties}>
-              <header>
-                <h2>{t.overview.sourceSplitHeading}</h2>
-              </header>
-              <div className="donut-body">
-                <SourceDonutChart
-                  key={`donut-${visibleTokenSources.join('-')}-${days}-${mode}`}
-                  segments={visibleTokenSources.map((src) => ({
-                    id: src,
-                    label: SOURCE_LABELS[src],
-                    color: SOURCE_COLORS[src],
-                    tokens: visibleSourceTotals[src],
-                  }))}
-                  centerValue={String(visibleRows.length)}
-                  centerCaption={t.overview.recordsUnit(visibleRows.length).replace(/^\d+\s*/, '')}
-                  lang={prefs.lang}
-                  t={t}
-                />
-                <ul className="split">
-                  {visibleTokenSources.map((src) => {
-                    const share =
-                      totalVisibleTokens > 0
-                        ? Math.round((visibleSourceTotals[src] / totalVisibleTokens) * 100)
-                        : 0;
-                    return (
-                      <li key={src}>
-                        <button type="button" onClick={() => setPage('records')}>
-                          <i className="dot-swatch" style={{ background: SOURCE_COLORS[src] }} />
-                          <span>
-                            {SOURCE_LABELS[src]} ({share}%)
-                          </span>
-                          <em>{formatTokens(visibleSourceTotals[src], prefs.lang)}</em>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </section>
-
-            {/* 6. Dark Source Status Card (span 3 — ONLY selected sources) */}
-            <section className="panel health-card" style={{ '--in': '0.2s' } as React.CSSProperties}>
-              <header>
-                <h2>{t.overview.sourceHealthHeading}</h2>
-              </header>
-              <ul className="health-list">
-                {visibleSourceStates.map((src) => (
-                  <li className="health-row" key={src.id}>
-                    <div className="health-top">
-                      <span className="health-name">
-                        <i className="dot-swatch" style={{ background: SOURCE_COLORS[src.id] }} />
-                        {SOURCE_LABELS[src.id]}
-                      </span>
-                      <span className="status-badge" data-status={src.status}>
-                        {t.statusLabels[src.status]}
-                      </span>
-                    </div>
-                    <div className="health-sub">
-                      <span>
-                        {t.overview.skippedLabel}: {formatTokens(src.skipped, prefs.lang)}
-                      </span>
-                      <span>{formatTokens(visibleSourceTotals[src.id], prefs.lang)}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <div className="health-foot">
-                <span>{t.overview.lastScan}</span>
-                <span>{formatLocalDateTime(rep.generatedAt, prefs.lang)}</span>
-              </div>
-            </section>
-
-            {/* 7. Top Projects Card (span 4) */}
-            <section className="panel projects-card" style={{ '--in': '0.24s' } as React.CSSProperties}>
-              <header>
-                <h2>{t.overview.topProjectsHeading}</h2>
-                <button type="button" className="plain" onClick={() => setPage('projects')}>
-                  {t.overview.openProjects}
-                </button>
-              </header>
-              {projectBreakdown.length ? (
-                <ul className="ranks">
-                  {projectBreakdown.slice(0, 7).map((item, idx) => {
-                    const pct = (maxProject > 0 ? (item.tokens / maxProject) * 100 : 0);
-                    return (
-                      <li key={item.project}>
-                        <button
-                          type="button"
-                          aria-pressed={filterProject === item.project}
-                          title={item.project}
-                          onClick={() =>
-                            setFilterProject((cur) => (cur === item.project ? null : item.project))
-                          }
-                        >
-                          <span className="rank-label">{item.project}</span>
-                          <em>{formatTokens(item.tokens, prefs.lang)}</em>
-                          <i>
-                            <b
-                              style={
-                                {
-                                  width: `${pct.toFixed(1)}%`,
-                                  '--i': idx,
-                                } as React.CSSProperties
-                              }
-                            />
-                          </i>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="empty">{t.overview.noProjects}</p>
-              )}
-            </section>
-
-            {/* 8. Grouped Usage Table + Explicit Missing Days Notice (span 8) */}
-            <section className="panel records-card" style={{ '--in': '0.28s' } as React.CSSProperties}>
-              <header>
-                <h2>{t.overview.recordsHeading}</h2>
-                <button type="button" className="plain" onClick={() => setPage('records')}>
-                  {t.overview.openRecords}
-                </button>
-              </header>
-
-              {missingDays.length > 0 ? (
-                <div className="missing-strip">
-                  <span>{t.overview.missingDaysPrefix}</span>
-                  {missingDays.map((dk) => (
-                    <span className="missing-chip" key={dk}>
-                      {formatLocalDayShort(dk, prefs.lang)}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="hint">{t.overview.allDaysHaveRecords}</p>
-              )}
-
-              <div className="table-wrap">
-                {filteredOverviewRows.length ? (
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>{t.records.colDate}</th>
-                        <th>{t.records.colSource}</th>
-                        <th>{t.records.colProject}</th>
-                        <th>{t.records.colModel}</th>
-                        <th className="num">{t.records.colTokens}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredOverviewRows.slice(0, 12).map((row, idx) => (
-                        <tr key={`${row.date}-${row.source}-${row.project}-${row.model}-${idx}`}>
-                          <td>{formatLocalDayShort(row.date, prefs.lang)}</td>
-                          <td>
-                            <span className="source-cell">
-                              <i className="dot-swatch" style={{ background: SOURCE_COLORS[row.source] }} />
-                              {SOURCE_LABELS[row.source]}
-                            </span>
-                          </td>
-                          <td className="project-cell" title={row.project}>
-                            {row.project}
-                          </td>
-                          <td className="model-cell" title={row.model}>
-                            {row.model}
-                          </td>
-                          <td className="num">
-                            <b>{formatTokens(row.tokens, prefs.lang)}</b>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p className="empty">{t.overview.noRowsForFilter}</p>
-                )}
-              </div>
-            </section>
-          </>
-        )}
-      </div>
-    );
-  };
-
-  const renderProjectsView = (rep: Report) => {
-    if (visibleTokenSources.length === 0) {
+    if (antigravityOnly) {
       return (
-        <section className="state-panel">
-          <h2>{t.projects.title}</h2>
-          <p>{t.projects.noTokenTools}</p>
-        </section>
-      );
+        <div className="overview-stack">
+          <div className="banner banner-info">
+            <div className="banner-copy">
+              <strong>{t.overview.antigravityFocusTitle}</strong>
+              <p>{t.overview.antigravityFocusNote}</p>
+            </div>
+          </div>
+
+          <div className="main-split">
+            <AntigravityHistory
+              mode={rep.mode}
+              range={rep.range}
+              customFrom={customFrom}
+              customTo={customTo}
+              history={rep.quota.antigravity.history}
+              totalChecks={rep.quota.antigravity.totalChecks}
+              checking={quotaChecking}
+              lang={prefs.lang}
+              t={t}
+              onCheck={handleCheckAntigravity}
+              onClearHistory={() => clearHistory('quota')}
+            />
+            <QuotaDial
+              sample={rep.mode === 'demo'}
+              items={dialItems}
+              capturedAt={dialCapturedAt}
+              checking={quotaChecking}
+              stale={quotaStale}
+              error={quotaError}
+              codexQuota={rep.quota.codex}
+              lang={prefs.lang}
+              t={t}
+              onCheck={handleCheckAntigravity}
+            />
+          </div>
+        </div>
+      )
     }
 
-    const activeProjectActiveDays = activeProjectDaily.filter((d) => d.hasRecords).length;
-    const maxProjModel = activeProjectModels.length ? activeProjectModels[0].tokens : 1;
+    const prevBadge =
+      visiblePrevious && rep.range !== 'all'
+        ? visiblePrevious.status === 'ok' && visiblePrevious.deltaPct !== null
+          ? `${visiblePrevious.deltaTokens > 0 ? '+' : ''}${visiblePrevious.deltaPct}%`
+          : visiblePrevious.status === 'new'
+            ? t.overview.deltaNew
+            : t.overview.deltaNoComparison
+        : null
+
+    const topModel = visibleModels[0] ?? null
+    const maxProjTok = Math.max(1, visibleProjects[0]?.visibleTokens ?? 1)
 
     return (
-      <div className="pair">
-        <section className="panel" style={{ '--in': '0s' } as React.CSSProperties}>
-          <div className="search-field" style={{ maxWidth: 'none' }}>
-            <Icon d={ICONS.search} size={16} />
+      <div className="overview-stack">
+        {/* Compact 4-Card KPI Strip */}
+        <section className="kpi-grid" aria-label="Summary metrics">
+          <article className="card kpi-card">
+            <div className="kpi-head">
+              <span className="recessed-icon" aria-hidden="true">
+                <Icon d={ICONS.overview} size={15} />
+              </span>
+              <span className="micro-label">{t.overview.kpiTotalTokens}</span>
+            </div>
+            <div className="kpi-body">
+              <strong className="kpi-num serif-num">{formatTokensCompact(visibleTokensTotal, prefs.lang)}</strong>
+              <MiniSparkline values={kpiSparkValues} color={PALETTE.seriesIris} />
+            </div>
+            <div className="kpi-foot">
+              {prevBadge ? (
+                <span className="delta-pill">{prevBadge}</span>
+              ) : (
+                <span className="delta-pill">{t.ranges[rep.range].short}</span>
+              )}
+              <span className="kpi-sub">
+                {visibleMissingBuckets > 0
+                  ? t.overview.deltaMissingWarn(visibleMissingBuckets)
+                  : `${formatTokens(visibleTokensTotal, prefs.lang)} ${t.overview.tokensUnit}`}
+              </span>
+            </div>
+          </article>
+
+          <article className="card kpi-card">
+            <div className="kpi-head">
+              <span className="recessed-icon" aria-hidden="true">
+                <Icon d={ICONS.projects} size={15} />
+              </span>
+              <span className="micro-label">{t.overview.kpiActiveProjects}</span>
+            </div>
+            <div className="kpi-body">
+              <strong className="kpi-num serif-num">{visibleProjects.length}</strong>
+              <MiniSparkline values={visibleProjects.slice(0, 6).map((p) => p.visibleTokens)} color={PALETTE.seriesViolet} />
+            </div>
+            <div className="kpi-foot">
+              <span className="kpi-sub">{t.overview.kpiProjectsSub(favorites.length)}</span>
+            </div>
+          </article>
+
+          <article className="card kpi-card">
+            <div className="kpi-head">
+              <span className="recessed-icon" aria-hidden="true">
+                <Icon d={ICONS.records} size={15} />
+              </span>
+              <span className="micro-label">{t.overview.kpiEvents}</span>
+            </div>
+            <div className="kpi-body">
+              <strong className="kpi-num serif-num">{formatTokens(visibleEventsTotal, prefs.lang)}</strong>
+              <MiniSparkline values={kpiEventSparkValues} color={PALETTE.seriesOlive} />
+            </div>
+            <div className="kpi-foot">
+              <span className="kpi-sub">{t.overview.kpiEventsSub}</span>
+            </div>
+          </article>
+
+          <article className="card kpi-card">
+            <div className="kpi-head">
+              <span className="recessed-icon" aria-hidden="true">
+                <Icon d={ICONS.codex} size={15} />
+              </span>
+              <span className="micro-label">{t.overview.kpiTopModel}</span>
+            </div>
+            <div className="kpi-body">
+              <strong className="kpi-model" title={topModel?.model ?? undefined}>
+                {topModel ? topModel.model : '—'}
+              </strong>
+            </div>
+            <div className="kpi-foot">
+              <span className="kpi-sub">
+                {topModel
+                  ? `${
+                      visibleTokensTotal > 0 ? Math.round((topModel.visibleTokens / visibleTokensTotal) * 100) : 0
+                    }% · ${formatTokensCompact(topModel.visibleTokens, prefs.lang)}`
+                  : t.overview.kpiNoData}
+              </span>
+            </div>
+          </article>
+        </section>
+
+        {/* Main 66% / 34% Row: Millimeter Graph Paper Usage Timeline + SVG Analog Quota Dial */}
+        <div className={showAntigravity ? 'main-split' : 'main-single'}>
+          <UsageTimeline
+            buckets={rep.buckets}
+            granularity={rep.granularity}
+            visibleSources={visibleTokenSources}
+            previous={visiblePrevious}
+            rangeLabel={t.ranges[rep.range].label}
+            lang={prefs.lang}
+            t={t}
+            onSelectBucket={handleTimelineSelectBucket}
+          />
+
+          {showAntigravity && (
+            <QuotaDial
+              sample={rep.mode === 'demo'}
+              items={dialItems}
+              capturedAt={dialCapturedAt}
+              checking={quotaChecking}
+              stale={quotaStale}
+              error={quotaError}
+              codexQuota={rep.quota.codex}
+              lang={prefs.lang}
+              t={t}
+              onCheck={handleCheckAntigravity}
+              onOpenLimits={() => setPage('limits')}
+            />
+          )}
+        </div>
+
+        {/* Taped Pastel Real Insight Notes */}
+        <InsightNotes
+          report={rep}
+          visibleSources={visibleTokenSources}
+          visiblePrevious={visiblePrevious}
+          showAntigravity={showAntigravity}
+          lang={prefs.lang}
+          t={t}
+          onAction={handleNoteAction}
+        />
+
+        {/* Exploration Row: Breakdown Donut + Top Projects & Spike Attribution */}
+        <div className="two-col-grid">
+          <BreakdownDonut
+            visibleSources={visibleTokenSources}
+            bySource={rep.summary.bySource}
+            models={rep.models}
+            projects={rep.projects}
+            lang={prefs.lang}
+            t={t}
+            onSelect={({ dimension, id }) => {
+              if (dimension === 'project') openRecordsWith({ projectId: id })
+              else if (dimension === 'model') openRecordsWith({ model: id })
+              else if (dimension === 'tool') openRecordsWith({ source: id as Source })
+            }}
+          />
+
+          <div className="right-stack">
+            <section className="card" aria-label={t.overview.topProjectsTitle}>
+              <header className="card-head">
+                <div className="card-title-group">
+                  <span className="recessed-icon" aria-hidden="true">
+                    <Icon d={ICONS.projects} size={15} />
+                  </span>
+                  <h2>{t.overview.topProjectsTitle}</h2>
+                </div>
+                <button type="button" className="btn-link" onClick={() => setPage('projects')}>
+                  {t.overview.allProjects}
+                </button>
+              </header>
+
+              {visibleProjects.length === 0 ? (
+                <div className="empty-well">{t.overview.kpiNoData}</div>
+              ) : (
+                <ul className="proj-rank-list">
+                  {visibleProjects.slice(0, 5).map((p) => {
+                    const widthPct = Math.max(4, Math.round((p.visibleTokens / maxProjTok) * 100))
+                    const codexPct = p.visibleTokens > 0 ? (p.bySource.codex / p.visibleTokens) * 100 : 0
+                    const share = visibleTokensTotal > 0 ? Math.round((p.visibleTokens / visibleTokensTotal) * 100) : 0
+                    return (
+                      <li key={p.projectId}>
+                        <button
+                          type="button"
+                          className="proj-rank-row"
+                          title={`${p.name} — ${formatTokens(p.visibleTokens, prefs.lang)} ${t.overview.tokensUnit}`}
+                          onClick={() => {
+                            setSelectedProjectId(p.projectId)
+                            setPage('projects')
+                          }}
+                        >
+                          <div className="proj-rank-top">
+                            <span className="proj-rank-name">{p.name}</span>
+                            <span className="proj-rank-val">
+                              <strong>{formatTokensCompact(p.visibleTokens, prefs.lang)}</strong>
+                              <em>{share}%</em>
+                            </span>
+                          </div>
+                          <div className="proj-rank-track">
+                            <div className="proj-rank-fill" style={{ width: `${widthPct}%` }}>
+                              {selectedTools.codex && p.bySource.codex > 0 && (
+                                <i style={{ width: `${codexPct}%`, background: SOURCE_COLORS.codex }} />
+                              )}
+                              {selectedTools.claude && p.bySource.claude > 0 && (
+                                <i style={{ width: `${100 - codexPct}%`, background: SOURCE_COLORS.claude }} />
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <section className="card spike-card" aria-label={t.overview.spikeCardTitle}>
+              <header className="card-head">
+                <div>
+                  <h2>{t.overview.spikeCardTitle}</h2>
+                  <p className="card-sub">{t.overview.spikeCardSubtitle}</p>
+                </div>
+              </header>
+
+              {rep.range === 'all' ? (
+                <p className="card-foot-note">{t.overview.spikeHiddenAll}</p>
+              ) : !rep.attribution || (!rep.attribution.topProject && !rep.attribution.topModel) ? (
+                <p className="card-foot-note">{t.overview.spikeNoChange}</p>
+              ) : (
+                <div className="spike-pair">
+                  {rep.attribution.topProject && (
+                    <button
+                      type="button"
+                      className="spike-box"
+                      onClick={() => openRecordsWith({ projectId: rep.attribution!.topProject!.id })}
+                    >
+                      <span className="micro-label">{t.overview.spikeTopProject}</span>
+                      <strong className="spike-name" title={rep.attribution.topProject.label}>
+                        {rep.attribution.topProject.label}
+                      </strong>
+                      <span className="spike-delta">
+                        {rep.attribution.topProject.deltaTokens > 0 ? '+' : ''}
+                        {formatTokensCompact(rep.attribution.topProject.deltaTokens, prefs.lang)}
+                        {rep.attribution.topProject.deltaPct !== null
+                          ? ` (${rep.attribution.topProject.deltaTokens > 0 ? '+' : ''}${rep.attribution.topProject.deltaPct}%)`
+                          : ` · ${t.overview.deltaNew}`}
+                      </span>
+                      <small>
+                        {formatTokensCompact(rep.attribution.topProject.previousTokens, prefs.lang)} →{' '}
+                        {formatTokensCompact(rep.attribution.topProject.currentTokens, prefs.lang)}
+                      </small>
+                    </button>
+                  )}
+
+                  {rep.attribution.topModel && (
+                    <button
+                      type="button"
+                      className="spike-box"
+                      onClick={() => openRecordsWith({ model: rep.attribution!.topModel!.id })}
+                    >
+                      <span className="micro-label">{t.overview.spikeTopModel}</span>
+                      <strong className="spike-name mono-label" title={rep.attribution.topModel.label}>
+                        {rep.attribution.topModel.label}
+                      </strong>
+                      <span className="spike-delta">
+                        {rep.attribution.topModel.deltaTokens > 0 ? '+' : ''}
+                        {formatTokensCompact(rep.attribution.topModel.deltaTokens, prefs.lang)}
+                        {rep.attribution.topModel.deltaPct !== null
+                          ? ` (${rep.attribution.topModel.deltaTokens > 0 ? '+' : ''}${rep.attribution.topModel.deltaPct}%)`
+                          : ` · ${t.overview.deltaNew}`}
+                      </span>
+                      <small>
+                        {formatTokensCompact(rep.attribution.topModel.previousTokens, prefs.lang)} →{' '}
+                        {formatTokensCompact(rep.attribution.topModel.currentTokens, prefs.lang)}
+                      </small>
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+
+        {/* Secondary Analytics Row: Activity Heatmap + Input/Output/Cache Components */}
+        <div className={rep.heatmap.enabled ? 'two-col-grid' : 'main-single'}>
+          <ActivityHeatmapCard
+            enabled={rep.heatmap.enabled}
+            cells={rep.heatmap.cells}
+            lang={prefs.lang}
+            t={t}
+            onSelectCell={(dayOfWeek, hour) => openRecordsWith({ dayOfWeek, hour })}
+          />
+          <TokenComponentsCard components={rep.summary.components} lang={prefs.lang} t={t} />
+        </div>
+      </div>
+    )
+  }
+
+  const renderProjects = () => {
+    if (visibleTokenSources.length === 0) {
+      return (
+        <section className="card">
+          <div className="empty-well">{t.projects.noTokenTools}</div>
+        </section>
+      )
+    }
+
+    const cur = activeProject.current
+
+    return (
+      <div className="projects-layout">
+        <section className="card projects-list-card">
+          <div className="projects-list-controls">
             <input
               type="search"
               value={projectSearch}
@@ -1179,317 +1109,357 @@ export function App() {
               placeholder={t.projects.searchPlaceholder}
               aria-label={t.projects.searchPlaceholder}
             />
+            <div className="mini-seg" role="tablist">
+              <button type="button" role="tab" aria-selected={projectTab === 'all'} onClick={() => setProjectTab('all')}>
+                {t.projects.allProjectsTab}
+              </button>
+              <button type="button" role="tab" aria-selected={projectTab === 'fav'} onClick={() => setProjectTab('fav')}>
+                {t.projects.favoritesOnly} ({favorites.length})
+              </button>
+            </div>
           </div>
 
-          <div className="project-list" role="listbox" aria-label={t.projects.title}>
-            {filteredProjectList.length ? (
-              filteredProjectList.map((entry) => {
-                const isSel = activeProjectEntry?.project === entry.project;
-                const sparkVals = dayKeys.map((dk) => entry.daily.get(dk) ?? 0);
+          <div className="projects-list" role="listbox" aria-label={t.projects.title}>
+            {activeProject.list.length === 0 ? (
+              <div className="empty-well">{t.projects.empty}</div>
+            ) : (
+              activeProject.list.map((p) => {
+                const isSel = cur?.projectId === p.projectId
+                const isFav = favorites.includes(p.projectId)
                 return (
                   <button
-                    key={entry.project}
+                    key={p.projectId}
                     type="button"
                     role="option"
                     aria-selected={isSel}
-                    onClick={() => setSelectedProject(entry.project)}
+                    className="project-item-btn"
+                    title={p.name}
+                    onClick={() => {
+                      setSelectedProjectId(p.projectId)
+                      setRenamingId(null)
+                    }}
                   >
-                    <span className="who">
-                      <b title={entry.project}>{entry.project}</b>
-                      <small>{t.projects.rowsCount(entry.rowCount)}</small>
-                    </span>
-                    <SparkBars values={sparkVals} />
-                    <span className="amt">{formatTokens(entry.tokens, prefs.lang)}</span>
+                    <div className="project-item-main">
+                      <span className="project-item-name">
+                        {isFav && <span className="fav-dot" aria-hidden="true">★</span>}
+                        {p.name}
+                      </span>
+                      <small>{t.projects.eventsCount(p.visibleEvents)}</small>
+                    </div>
+                    <MiniSparkline values={p.spark} color={PALETTE.seriesIris} />
+                    <strong className="project-item-tok">{formatTokensCompact(p.visibleTokens, prefs.lang)}</strong>
                   </button>
-                );
+                )
               })
-            ) : (
-              <p className="empty">{t.projects.empty}</p>
             )}
           </div>
         </section>
 
-        <section className="panel detail-panel" style={{ '--in': '0.06s' } as React.CSSProperties}>
-          {activeProjectEntry ? (
+        <section className="card project-detail-card">
+          {cur ? (
             <>
-              <header>
+              <header className="card-head">
                 <div>
-                  <h2>{activeProjectEntry.project}</h2>
-                  <p>
-                    {t.projects.activeDays(activeProjectActiveDays, rep.days)} ·{' '}
-                    {t.projects.rowsCount(activeProjectEntry.rowCount)}
+                  <h2 className="project-detail-title">{cur.name}</h2>
+                  <p className="card-sub">
+                    {t.projects.eventsCount(cur.visibleEvents)} ·{' '}
+                    {visibleTokensTotal > 0 ? Math.round((cur.visibleTokens / visibleTokensTotal) * 100) : 0}%
+                    {!prefs.privacy && cur.hasCustomLabel ? ` · (${cur.defaultName})` : ''}
                   </p>
+                </div>
+
+                <div className="card-actions">
+                  {mode === 'local' && (
+                    <button
+                      type="button"
+                      className="btn-line btn-sm"
+                      aria-pressed={favorites.includes(cur.projectId)}
+                      onClick={() => toggleFavorite(cur.projectId)}
+                    >
+                      <Icon d={ICONS.star} size={14} />
+                      {favorites.includes(cur.projectId) ? t.projects.favoriteRemove : t.projects.favoriteAdd}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-solid btn-sm"
+                    onClick={() => openRecordsWith({ projectId: cur.projectId })}
+                  >
+                    {t.projects.viewRecords}
+                  </button>
                 </div>
               </header>
 
-              <div className="figure">
-                <RollingNumber value={formatTokens(activeProjectEntry.tokens, prefs.lang)} />
-                <p>{t.projects.totalTokens}</p>
-              </div>
-
-              <DailyUsageChart
-                key={`proj-${activeProjectEntry.project}-${visibleTokenSources.join('-')}`}
-                daily={activeProjectDaily}
-                visibleSources={visibleTokenSources}
-                activeDay={null}
-                lang={prefs.lang}
-                t={t}
-              />
-
-              <div className="detail-split">
-                <div>
-                  <h3>{t.projects.modelsUsed}</h3>
-                  <ul className="ranks">
-                    {activeProjectModels.map((m, idx) => (
-                      <li key={m.model}>
-                        <button type="button" disabled title={m.model}>
-                          <span className="rank-label mono-label">{m.model}</span>
-                          <em>{formatTokens(m.tokens, prefs.lang)}</em>
-                          <i>
-                            <b
-                              style={
-                                {
-                                  width: `${(maxProjModel > 0 ? (m.tokens / maxProjModel) * 100 : 0)}%`,
-                                  '--i': idx,
-                                } as React.CSSProperties
-                              }
-                            />
-                          </i>
+              {mode === 'local' && (
+                <div className="rename-strip">
+                  {prefs.privacy ? (
+                    <span className="card-foot-note">{t.projects.renamePrivacyDisabled}</span>
+                  ) : renamingId === cur.projectId ? (
+                    <form
+                      className="rename-form"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        setRenamingId(null)
+                        void postSettings({ projectLabel: { projectId: cur.projectId, label: renameDraft } })
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        placeholder={t.projects.renamePlaceholder}
+                        maxLength={80}
+                        autoFocus
+                      />
+                      <button type="submit" className="btn-solid btn-xs">
+                        {t.controls.save}
+                      </button>
+                      {cur.hasCustomLabel && (
+                        <button
+                          type="button"
+                          className="btn-line btn-xs"
+                          onClick={() => {
+                            setRenamingId(null)
+                            void postSettings({ projectLabel: { projectId: cur.projectId, label: null } })
+                          }}
+                        >
+                          {t.projects.renameReset}
                         </button>
-                      </li>
-                    ))}
-                  </ul>
+                      )}
+                      <button type="button" className="btn-ghost btn-xs" onClick={() => setRenamingId(null)}>
+                        {t.controls.cancel}
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-link"
+                      onClick={() => {
+                        setRenamingId(cur.projectId)
+                        setRenameDraft(cur.name)
+                      }}
+                    >
+                      {t.projects.renameButton}
+                    </button>
+                  )}
                 </div>
+              )}
 
-                <div>
-                  <h3>{t.projects.recentRows}</h3>
-                  <div className="table-wrap">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>{t.records.colDate}</th>
-                          <th>{t.records.colSource}</th>
-                          <th>{t.records.colModel}</th>
-                          <th className="num">{t.records.colTokens}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeProjectRows.map((row, idx) => (
-                          <tr key={`${row.date}-${row.source}-${row.model}-${idx}`}>
-                            <td>{formatLocalDayShort(row.date, prefs.lang)}</td>
-                            <td>
-                              <span className="source-cell">
-                                <i className="dot-swatch" style={{ background: SOURCE_COLORS[row.source] }} />
-                                {SOURCE_LABELS[row.source]}
-                              </span>
-                            </td>
-                            <td className="model-cell" title={row.model}>
-                              {row.model}
-                            </td>
-                            <td className="num">
-                              <b>{formatTokens(row.tokens, prefs.lang)}</b>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+              <div className="project-hero-metric">
+                <strong className="serif-num">{formatTokens(cur.visibleTokens, prefs.lang)}</strong>
+                <span>{t.projects.totalTokens}</span>
               </div>
+
+              <div className="source-split-pills">
+                {visibleTokenSources.map((src) => (
+                  <div key={src} className="split-box">
+                    <span className="source-pill">
+                      <i style={{ background: SOURCE_COLORS[src] }} />
+                      {SOURCE_LABELS[src]}
+                    </span>
+                    <strong>{formatTokens(cur.bySource[src], prefs.lang)}</strong>
+                  </div>
+                ))}
+              </div>
+
+              <h3 className="section-subhead">{t.projects.modelsUsed}</h3>
+              <ul className="model-bars">
+                {cur.models.map((m) => {
+                  const pct = cur.visibleTokens > 0 ? Math.round((m.tokens / cur.visibleTokens) * 100) : 0
+                  return (
+                    <li key={m.model}>
+                      <button
+                        type="button"
+                        className="model-bar-btn"
+                        onClick={() => openRecordsWith({ projectId: cur.projectId, model: m.model })}
+                      >
+                        <div className="proj-rank-top">
+                          <span className="mono-label">{m.model}</span>
+                          <span>
+                            <strong>{formatTokens(m.tokens, prefs.lang)}</strong> ({pct}%)
+                          </span>
+                        </div>
+                        <div className="proj-rank-track">
+                          <div className="proj-rank-fill" style={{ width: `${Math.max(3, pct)}%`, background: PALETTE.seriesIris }} />
+                        </div>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
             </>
           ) : (
-            <p className="empty">{t.projects.selectHint}</p>
+            <div className="empty-well">{t.projects.selectHint}</div>
           )}
         </section>
       </div>
-    );
-  };
+    )
+  }
 
-  const renderRecordsView = (rep: Report) => {
-    const sortArrow = (k: SortKey) => (sortKey === k ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '');
-    const sourceFilterOptions: { value: Source | 'all'; label: string }[] = [
-      { value: 'all', label: t.records.allSources },
-      ...visibleTokenSources.map((src) => ({ value: src, label: SOURCE_LABELS[src] })),
-    ];
+  const renderLimits = (rep: Report) => (
+    <div className="overview-stack">
+      <div className="main-split">
+        <AntigravityHistory
+          mode={rep.mode}
+          range={rep.range}
+          customFrom={customFrom}
+          customTo={customTo}
+          history={rep.quota.antigravity.history}
+          totalChecks={rep.quota.antigravity.totalChecks}
+          checking={quotaChecking}
+          lang={prefs.lang}
+          t={t}
+          onCheck={handleCheckAntigravity}
+          onClearHistory={() => clearHistory('quota')}
+        />
+        <QuotaDial
+          sample={rep.mode === 'demo'}
+          items={dialItems}
+          capturedAt={dialCapturedAt}
+          checking={quotaChecking}
+          stale={quotaStale}
+          error={quotaError}
+          codexQuota={rep.quota.codex}
+          lang={prefs.lang}
+          t={t}
+          onCheck={handleCheckAntigravity}
+        />
+      </div>
 
-    return (
-      <section className="panel" style={{ '--in': '0s' } as React.CSSProperties}>
-        <div className="table-bar">
-          <div className="search-field">
-            <Icon d={ICONS.search} size={16} />
-            <input
-              type="search"
-              value={recordsSearch}
-              onChange={(e) => setRecordsSearch(e.target.value)}
-              placeholder={t.controls.searchPlaceholder}
-              aria-label={t.controls.searchPlaceholder}
-            />
+      <section className="quota-cards-grid" aria-label="Antigravity model pools">
+        {[
+          { group: 'Gemini Models', window: '5h' as const },
+          { group: 'Gemini Models', window: 'week' as const },
+          { group: 'Claude and GPT models', window: '5h' as const },
+          { group: 'Claude and GPT models', window: 'week' as const },
+        ].map((slot) => {
+          const found = dialItems.find((i) => i.group === slot.group && i.window === slot.window)
+          const rel = found ? formatRelativeUntil(found.reset, prefs.lang) : null
+          return (
+            <article className="card quota-slot-card" key={`${slot.group}-${slot.window}`}>
+              <div className="quota-slot-head">
+                <strong>{slot.group}</strong>
+                <span className="delta-pill">
+                  {slot.window === '5h' ? t.quota.window5h : t.quota.windowWeek}
+                </span>
+              </div>
+              <div className="quota-slot-val serif-num">
+                {found ? `${found.remaining}%` : '—'}
+                <small>{found ? t.quota.remaining : ''}</small>
+              </div>
+              <div className="proj-rank-track">
+                <div
+                  className="proj-rank-fill"
+                  style={{
+                    width: `${found?.remaining ?? 0}%`,
+                    background:
+                      !found ? PALETTE.faint : found.remaining < 25 ? PALETTE.red : found.remaining < 60 ? PALETTE.amberDot : PALETTE.seriesOlive,
+                  }}
+                />
+              </div>
+              <div className="quota-slot-meta">
+                {found?.expired ? (
+                  <span className="badge-warn">{t.quota.expiredBadge}</span>
+                ) : rel ? (
+                  <span>{t.quota.resetsIn(rel)}</span>
+                ) : found?.reset ? (
+                  <span>
+                    {t.quota.resets}: {formatLocalDateTime(found.reset, prefs.lang)}
+                  </span>
+                ) : (
+                  <span>{t.quota.emptyPrompt.slice(0, 48)}…</span>
+                )}
+              </div>
+            </article>
+          )
+        })}
+      </section>
+
+      <section className="card" aria-label={t.quota.codexQuotaTitle}>
+        <header className="card-head">
+          <div>
+            <h2>{t.quota.codexQuotaTitle}</h2>
+            <p className="card-sub">{t.quota.codexQuotaSubtitle}</p>
           </div>
-
-          {visibleTokenSources.length > 1 && (
-            <SlidingTabs
-              ariaLabel={t.records.colSource}
-              value={recordsSource}
-              options={sourceFilterOptions}
-              onChange={(v) => setRecordsSource(v)}
-            />
-          )}
-
-          <span className="table-summary">
-            {t.records.summary(recordsFiltered.length, formatTokens(recordsFilteredTokens, prefs.lang))}
-          </span>
-
-          <button
-            type="button"
-            className="line"
-            onClick={() => {
-              const csvRows: (string | number)[][] = [
-                ['date', 'source', 'project', 'model', 'tokens'],
-                ...recordsFiltered.map((r) => [r.date, r.source, r.project, r.model, r.tokens]),
-              ];
-              downloadCsv(`tokenlark-${rep.mode}-${rep.days}d.csv`, csvRows);
-            }}
-          >
-            <Icon d={ICONS.download} size={16} />
-            {t.controls.exportCsv}
-          </button>
-        </div>
-
-        {missingDays.length > 0 && visibleTokenSources.length > 0 && (
-          <div className="missing-strip" style={{ marginBottom: 8 }}>
-            <span>{t.overview.missingDaysPrefix}</span>
-            {missingDays.map((dk) => (
-              <span className="missing-chip" key={dk}>
-                {formatLocalDayShort(dk, prefs.lang)}
-              </span>
+        </header>
+        {rep.quota.codex && rep.quota.codex.length > 0 ? (
+          <div className="quota-cards-grid">
+            {rep.quota.codex.map((cw) => (
+              <article className="quota-slot-inner" key={cw.window}>
+                <strong>Codex · {cw.window}</strong>
+                <div className="quota-slot-val serif-num">
+                  {cw.remaining}% <small>{t.quota.remaining}</small>
+                </div>
+                {cw.resetAt && (
+                  <small>
+                    {t.quota.resets}: {formatLocalDateTime(cw.resetAt, prefs.lang)}
+                  </small>
+                )}
+              </article>
             ))}
           </div>
+        ) : (
+          <p className="card-foot-note">{t.quota.codexQuotaMissing}</p>
         )}
-
-        <div className="table-wrap">
-          {recordsFiltered.length ? (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>
-                    <button
-                      type="button"
-                      className="sort-btn"
-                      data-active={sortKey === 'date'}
-                      onClick={() => toggleSort('date')}
-                    >
-                      {t.records.colDate}
-                      {sortArrow('date')}
-                    </button>
-                  </th>
-                  <th>
-                    <button
-                      type="button"
-                      className="sort-btn"
-                      data-active={sortKey === 'source'}
-                      onClick={() => toggleSort('source')}
-                    >
-                      {t.records.colSource}
-                      {sortArrow('source')}
-                    </button>
-                  </th>
-                  <th>
-                    <button
-                      type="button"
-                      className="sort-btn"
-                      data-active={sortKey === 'project'}
-                      onClick={() => toggleSort('project')}
-                    >
-                      {t.records.colProject}
-                      {sortArrow('project')}
-                    </button>
-                  </th>
-                  <th>
-                    <button
-                      type="button"
-                      className="sort-btn"
-                      data-active={sortKey === 'model'}
-                      onClick={() => toggleSort('model')}
-                    >
-                      {t.records.colModel}
-                      {sortArrow('model')}
-                    </button>
-                  </th>
-                  <th className="num">
-                    <button
-                      type="button"
-                      className="sort-btn"
-                      data-active={sortKey === 'tokens'}
-                      onClick={() => toggleSort('tokens')}
-                    >
-                      {t.records.colTokens}
-                      {sortArrow('tokens')}
-                    </button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {recordsFiltered.map((row, idx) => (
-                  <tr key={`${row.date}-${row.source}-${row.project}-${row.model}-${idx}`}>
-                    <td>{formatLocalDayShort(row.date, prefs.lang)}</td>
-                    <td>
-                      <span className="source-cell">
-                        <i className="dot-swatch" style={{ background: SOURCE_COLORS[row.source] }} />
-                        {SOURCE_LABELS[row.source]}
-                      </span>
-                    </td>
-                    <td className="project-cell" title={row.project}>
-                      {row.project}
-                    </td>
-                    <td className="model-cell" title={row.model}>
-                      {row.model}
-                    </td>
-                    <td className="num">
-                      <b>{formatTokens(row.tokens, prefs.lang)}</b>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="empty">{t.overview.noRowsForFilter}</p>
-          )}
-        </div>
       </section>
-    );
-  };
+    </div>
+  )
 
-  const renderSettingsView = () => (
-    <div className="settings">
-      <section className="panel" style={{ '--in': '0s' } as React.CSSProperties}>
-        <header>
+  const renderSettings = () => (
+    <div className="settings-grid">
+      <section className="card">
+        <header className="card-head">
           <h2>{t.settings.lookHeading}</h2>
         </header>
 
-        <div className="setting">
+        <div className="setting-row">
           <div>
-            <b>{t.settings.languageLabel}</b>
-            <span>{t.settings.languageHint}</span>
+            <strong>{t.settings.languageLabel}</strong>
+            <p>{t.settings.languageHint}</p>
           </div>
-          <SlidingTabs
-            ariaLabel={t.controls.languageLabel}
-            value={prefs.lang}
-            options={[
-              { value: 'en', label: 'English' },
-              { value: 'tr', label: 'Türkçe' },
-            ]}
-            onChange={(val) => setPrefs((p) => ({ ...p, lang: val }))}
-          />
+          <div className="mini-seg" role="tablist" aria-label={t.controls.languageLabel}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={prefs.lang === 'tr'}
+              onClick={() => setPrefs((p) => ({ ...p, lang: 'tr' }))}
+            >
+              Türkçe
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={prefs.lang === 'en'}
+              onClick={() => setPrefs((p) => ({ ...p, lang: 'en' }))}
+            >
+              English
+            </button>
+          </div>
         </div>
 
-        <div className="setting">
+        <div className="setting-row">
           <div>
-            <b>{t.settings.narrowLabel}</b>
-            <span>{t.settings.narrowHint}</span>
+            <strong>{t.settings.privacyLabel}</strong>
+            <p>{t.settings.privacyHint}</p>
           </div>
           <button
             type="button"
-            className="switch"
+            className="toggle-switch"
+            role="switch"
+            aria-checked={prefs.privacy}
+            aria-label={t.settings.privacyLabel}
+            onClick={togglePrivacy}
+          />
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <strong>{t.settings.narrowLabel}</strong>
+            <p>{t.settings.narrowHint}</p>
+          </div>
+          <button
+            type="button"
+            className="toggle-switch"
             role="switch"
             aria-checked={prefs.narrow}
             aria-label={t.settings.narrowLabel}
@@ -1497,376 +1467,651 @@ export function App() {
           />
         </div>
 
-        <div className="setting">
+        <div className="setting-row">
           <div>
-            <b>{t.settings.animationsLabel}</b>
-            <span>{t.settings.animationsHint}</span>
+            <strong>{t.settings.animationsLabel}</strong>
+            <p>{t.settings.animationsHint}</p>
           </div>
           <button
             type="button"
-            className="switch"
+            className="toggle-switch"
             role="switch"
             aria-checked={prefs.animations}
             aria-label={t.settings.animationsLabel}
             onClick={() => setPrefs((p) => ({ ...p, animations: !p.animations }))}
           />
         </div>
+
+        <div className="setting-row">
+          <div>
+            <strong>{t.banners.demoTitle}</strong>
+            <p>{t.controls.demoHint}</p>
+          </div>
+          {mode === 'local' ? (
+            <button type="button" className="btn-line btn-sm" onClick={() => switchMode('demo')}>
+              {t.controls.openDemo}
+            </button>
+          ) : (
+            <button type="button" className="btn-cta btn-sm" onClick={() => switchMode('local')}>
+              {t.controls.useLocal}
+            </button>
+          )}
+        </div>
       </section>
 
-      <section className="panel" style={{ '--in': '0.06s' } as React.CSSProperties}>
-        <header>
-          <h2>{t.settings.sourceInfoHeading}</h2>
+      <section className="card">
+        <header className="card-head">
+          <h2>{t.settings.goalHeading}</h2>
         </header>
 
-        <div className="setting">
+        <div className="setting-row">
           <div>
-            <b>{t.settings.endpointLabel}</b>
-            <span>{t.settings.endpointHint}</span>
+            <strong>{t.settings.goalEnableLabel}</strong>
+            <p>{t.settings.goalEnableHint}</p>
           </div>
-          <code>{`/api/report?days=${days}&mode=${mode}`}</code>
+          <button
+            type="button"
+            className="toggle-switch"
+            role="switch"
+            disabled={mode === 'demo'}
+            aria-checked={report?.userState.dailyGoal.enabled ?? false}
+            aria-label={t.settings.goalEnableLabel}
+            onClick={() => {
+              const cur = report?.userState.dailyGoal ?? { enabled: false, tokens: 250_000 }
+              const next: DailyGoal = { enabled: !cur.enabled, tokens: Math.max(1000, Number(goalDraft) || cur.tokens) }
+              void postSettings({ dailyGoal: next })
+            }}
+          />
         </div>
 
-        <div className="setting">
+        <div className="setting-row">
           <div>
-            <b>{t.settings.lastScanLabel}</b>
-            <span>{t.settings.lastScanHint}</span>
+            <strong>{t.settings.goalTargetLabel}</strong>
+            {goalInfo && (
+              <p>
+                {t.settings.goalProgress(
+                  formatTokens(goalInfo.today, prefs.lang),
+                  formatTokens(goalInfo.target, prefs.lang),
+                  goalInfo.pct,
+                )}
+              </p>
+            )}
           </div>
-          <b>
-            {report
-              ? formatLocalDateTime(report.generatedAt, prefs.lang)
-              : t.settings.notScannedYet}
-          </b>
-        </div>
-
-        {report &&
-          report.sources.map((src) => (
-            <div className="setting" key={src.id}>
-              <div>
-                <b>{SOURCE_LABELS[src.id]}</b>
-                <span>
-                  {t.overview.skippedLabel}: {formatTokens(src.skipped, prefs.lang)}
-                </span>
-              </div>
-              <span className="status-badge on-light" data-status={src.status}>
-                {t.statusLabels[src.status]}
-              </span>
-            </div>
-          ))}
-      </section>
-    </div>
-  );
-
-  const renderDataBody = () => {
-    if (page === 'settings') return renderSettingsView();
-
-    if (loading && !report) {
-      return (
-        <div role="status" aria-live="polite">
-          <div className="state-panel" style={{ marginBottom: 14 }}>
-            <h2>{t.states.loadingTitle}</h2>
-            <p>{t.states.loadingBody}</p>
-          </div>
-          <div className="skeleton-grid" aria-hidden="true">
-            <div className="skel skel-8" />
-            <div className="skel skel-4" />
-            <div className="skel skel-5" />
-            <div className="skel skel-4" />
-            <div className="skel skel-3" />
-          </div>
-        </div>
-      );
-    }
-
-    if (errorKind && !report) {
-      return (
-        <section className="state-panel" role="alert">
-          <h2>{t.states.errorTitle}</h2>
-          <p>{errorMessage}</p>
-          <div className="state-actions">
-            <button type="button" className="solid" onClick={handleRefresh}>
-              <Icon d={ICONS.refresh} size={16} />
-              {t.controls.retry}
+          <div className="goal-input-group">
+            <input
+              type="number"
+              min={1000}
+              step={10000}
+              disabled={mode === 'demo'}
+              value={goalDraft}
+              onChange={(e) => setGoalDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-solid btn-sm"
+              disabled={mode === 'demo'}
+              onClick={() => {
+                const n = Number(goalDraft)
+                if (!Number.isFinite(n) || n < 1000) return
+                void postSettings({
+                  dailyGoal: { enabled: report?.userState.dailyGoal.enabled ?? true, tokens: Math.round(n) },
+                })
+              }}
+            >
+              {t.controls.save}
             </button>
           </div>
-        </section>
-      );
-    }
-
-    if (!report) return null;
-
-    if (visibleRows.length === 0 && !selectedTools.antigravity) {
-      return (
-        <div className="grid">
-          <section className="panel hero-card" style={{ '--in': '0s' } as React.CSSProperties}>
-            <div className="state-panel" style={{ padding: '12px 4px', background: 'transparent' }}>
-              <h2>{t.states.emptyTitle}</h2>
-              <p>{report.rows.length > 0 ? t.states.emptySelectedBody : t.states.emptyLocalBody}</p>
-              <div className="missing-strip">
-                <span>{t.overview.missingDaysPrefix}</span>
-                {dayKeys.map((dk) => (
-                  <span className="missing-chip" key={dk}>
-                    {formatLocalDayShort(dk, prefs.lang)}
-                  </span>
-                ))}
-              </div>
-              <div className="state-actions">
-                <button type="button" className="solid" onClick={handleRefresh}>
-                  <Icon d={ICONS.refresh} size={16} />
-                  {t.controls.refresh}
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <section
-            className="panel health-card"
-            style={{ gridColumn: 'span 4', '--in': '0.06s' } as React.CSSProperties}
-          >
-            <header>
-              <h2>{t.overview.sourceHealthHeading}</h2>
-            </header>
-            <ul className="health-list">
-              {visibleSourceStates.map((src) => (
-                <li className="health-row" key={src.id}>
-                  <div className="health-top">
-                    <span className="health-name">
-                      <i className="dot-swatch" style={{ background: SOURCE_COLORS[src.id] }} />
-                      {SOURCE_LABELS[src.id]}
-                    </span>
-                    <span className="status-badge" data-status={src.status}>
-                      {t.statusLabels[src.status]}
-                    </span>
-                  </div>
-                  <div className="health-sub">
-                    <span>
-                      {t.overview.skippedLabel}: {formatTokens(src.skipped, prefs.lang)}
-                    </span>
-                    <span>0 {t.overview.tokensUnit}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <div className="health-foot">
-              <span>{t.overview.lastScan}</span>
-              <span>{formatLocalDateTime(report.generatedAt, prefs.lang)}</span>
-            </div>
-          </section>
         </div>
-      );
-    }
+      </section>
 
-    if (page === 'projects') return renderProjectsView(report);
-    if (page === 'records') return renderRecordsView(report);
-    return renderOverviewView(report);
-  };
+      <section className="card">
+        <header className="card-head">
+          <h2>{t.settings.historyHeading}</h2>
+        </header>
+
+        <div className="setting-row">
+          <div>
+            <strong>{t.settings.retentionLabel}</strong>
+            <p>{t.settings.retentionHint}</p>
+          </div>
+          <select
+            aria-label={t.settings.retentionLabel}
+            disabled={mode === 'demo'}
+            value={report?.health.retention ?? '90d'}
+            onChange={(e) => void postSettings({ retention: e.target.value as RetentionPolicy })}
+          >
+            {(['30d', '90d', '365d', 'forever', 'off'] as RetentionPolicy[]).map((opt) => (
+              <option key={opt} value={opt}>
+                {t.settings.retentionOptions[opt]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <strong>{t.settings.coverageEarliest}</strong>
+          </div>
+          <span className="mono-label">
+            {report?.health.earliestEventAt ? formatLocalDateTime(report.health.earliestEventAt, prefs.lang) : '—'}
+          </span>
+        </div>
+
+        <div className="setting-row">
+          <div>
+            <strong>{t.settings.coveragePersisted}</strong>
+          </div>
+          <strong>{report ? formatTokens(report.health.persistedEvents, prefs.lang) : '0'}</strong>
+        </div>
+
+        {mode === 'local' && (
+          <div className="setting-row">
+            <div>
+              <strong>{t.settings.clearHistoryLabel}</strong>
+              <p>{t.settings.clearHistoryHint}</p>
+            </div>
+            <button type="button" className="btn-danger btn-sm" onClick={() => setClearModalOpen(true)}>
+              {t.settings.clearHistoryBtn}
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <header className="card-head">
+          <h2>{t.settings.healthHeading}</h2>
+          <button type="button" className="btn-line btn-sm" onClick={handleRefresh}>
+            {t.settings.healthRescan}
+          </button>
+        </header>
+
+        <div className="setting-row">
+          <strong>{t.settings.healthLastScan}</strong>
+          <span>{report ? formatLocalDateTime(report.health.lastScanAt, prefs.lang) : t.settings.notScannedYet}</span>
+        </div>
+        <div className="setting-row">
+          <strong>{t.settings.healthFiles}</strong>
+          <strong>{report ? report.health.totalFilesRead : 0}</strong>
+        </div>
+        <div className="setting-row">
+          <strong>{t.settings.healthSkipped}</strong>
+          <strong>{report ? report.health.totalSkippedLines : 0}</strong>
+        </div>
+        <div className="setting-row">
+          <strong>{t.settings.healthCoverage}</strong>
+          <strong>
+            {report ? `${report.summary.activeBuckets} / ${report.summary.totalBuckets}` : '—'}
+          </strong>
+        </div>
+
+        {report?.health.sources.map((src) => (
+          <div className="setting-row" key={src.id}>
+            <div>
+              <strong>{SOURCE_LABELS[src.id]}</strong>
+              <p>
+                {src.filesRead} files · {src.eventCount} events · {src.skipped} skipped
+              </p>
+            </div>
+            <span className="status-chip" data-status={src.status}>
+              {t.statusLabels[src.status]}
+            </span>
+          </div>
+        ))}
+
+        <div className="setting-row">
+          <div>
+            <strong>{t.settings.endpointLabel}</strong>
+            <p>{t.settings.endpointHint}</p>
+          </div>
+          <code className="mono-code">{`/api/report?mode=${mode}&range=${range}&privacy=${prefs.privacy ? 1 : 0}`}</code>
+        </div>
+      </section>
+    </div>
+  )
+
+  const pageHeading =
+    page === 'overview'
+      ? t.overview.title
+      : page === 'projects'
+        ? t.projects.title
+        : page === 'records'
+          ? t.records.title
+          : page === 'limits'
+            ? t.nav.limits
+            : t.settings.title
 
   return (
-    <div className="app" data-narrow={prefs.narrow ? '' : undefined}>
+    <div className="desk-shell" data-narrow={prefs.narrow ? '' : undefined}>
       <a className="skip-link" href="#main-content">
         {t.skipToContent}
       </a>
 
-      {/* Sticky Dark Sidebar */}
-      <aside className="side">
-        <div className="brand">
-          <button
-            type="button"
-            className="brand-link"
-            onClick={() => setPage('overview')}
-            aria-label={t.appName}
-          >
-            <svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true">
-              <rect width="64" height="64" rx="16" fill="#eda41f" />
-              <path
-                fillRule="evenodd"
-                fill="#2b2012"
-                d="M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z"
-              />
-            </svg>
-            <b>{t.appName}</b>
-          </button>
+      {/* Deep Royal Indigo Sidebar Rail (Iris Admin v15 palette, Tokenlark bird emblem) */}
+      <aside className="indigo-sidebar">
+        <div className="rail-rim" aria-hidden="true" />
 
+        <div className="brand-row">
+          <button type="button" className="brand-btn" onClick={() => setPage('overview')} aria-label={t.appName}>
+            <span className="brand-medallion" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 64 64">
+                <path
+                  fillRule="evenodd"
+                  fill={PALETTE.onCta}
+                  d="M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z"
+                />
+              </svg>
+            </span>
+            <span className="brand-copy">
+              <strong>{t.appName}</strong>
+              <small>{t.tagline}</small>
+            </span>
+          </button>
+        </div>
+
+        <nav className="indigo-nav" aria-label={t.nav.mainNavLabel}>
+          <span className="nav-section-label">{t.nav.workspaceSection}</span>
+          {navItems
+            .filter((n) => n.section === 'workspace')
+            .map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="indigo-nav-btn"
+                aria-current={page === item.id ? 'page' : undefined}
+                onClick={() => setPage(item.id)}
+              >
+                <span className="nav-ico">
+                  <Icon d={item.icon} size={17} />
+                </span>
+                <span className="nav-label">{item.label}</span>
+              </button>
+            ))}
+
+          <span className="nav-section-label">{t.nav.analysisSection}</span>
+          {navItems
+            .filter((n) => n.section === 'analysis')
+            .map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="indigo-nav-btn"
+                aria-current={page === item.id ? 'page' : undefined}
+                onClick={() => setPage(item.id)}
+              >
+                <span className="nav-ico">
+                  <Icon d={item.icon} size={17} />
+                </span>
+                <span className="nav-label">{item.label}</span>
+                {item.badge !== undefined && <em className="nav-badge">{item.badge}</em>}
+              </button>
+            ))}
+
+          <span className="nav-section-label">{t.nav.systemSection}</span>
+          {navItems
+            .filter((n) => n.section === 'system')
+            .map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="indigo-nav-btn"
+                aria-current={page === item.id ? 'page' : undefined}
+                onClick={() => setPage(item.id)}
+              >
+                <span className="nav-ico">
+                  <Icon d={item.icon} size={17} />
+                </span>
+                <span className="nav-label">{item.label}</span>
+              </button>
+            ))}
+        </nav>
+
+        <div className="sidebar-plate">
+          <div className="plate-head">
+            <span className="plate-badge" data-mode={mode}>
+              {prefs.privacy ? t.sidebar.privacyLabel : mode === 'demo' ? t.sidebar.sampleLabel : t.sidebar.liveLabel}
+            </span>
+            <span className="plate-time">
+              {report ? formatLocalTimeOnly(report.generatedAt, prefs.lang) : t.sidebar.notLoaded}
+            </span>
+          </div>
+          {goalInfo ? (
+            <>
+              <div className="plate-metric">
+                <strong>{formatTokensCompact(goalInfo.today, prefs.lang)}</strong>
+                <span> / {formatTokensCompact(goalInfo.target, prefs.lang)}</span>
+              </div>
+              <div className="plate-bar">
+                <i style={{ width: `${Math.min(100, goalInfo.pct)}%` }} />
+              </div>
+            </>
+          ) : (
+            <div className="plate-metric">
+              <strong>
+                {report
+                  ? t.sidebar.sourcesOk(
+                      report.sources.filter((s) => s.status === 'ok').length,
+                      report.sources.length,
+                    )
+                  : t.sidebar.scanLabel}
+              </strong>
+            </div>
+          )}
+        </div>
+
+        <div className="sidebar-foot">
           <button
             type="button"
-            className="round fold-button"
+            className="collapse-btn"
             onClick={() => setPrefs((p) => ({ ...p, narrow: !p.narrow }))}
             aria-label={prefs.narrow ? t.nav.expandSidebar : t.nav.collapseSidebar}
             title="Ctrl+B / ⌘B"
           >
-            <Icon d={ICONS.sidebar} size={18} />
+            <Icon d={prefs.narrow ? ICONS.expand : ICONS.collapse} size={15} />
+            <span className="collapse-label">{t.nav.collapseSidebar}</span>
           </button>
-        </div>
 
-        <nav
-          ref={navRef}
-          aria-label={t.nav.mainNavLabel}
-          onMouseLeave={() => glideRef.current?.removeAttribute('data-on')}
-        >
-          <div className="glide" ref={glideRef} />
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="nav-item"
-              aria-current={page === item.id ? 'page' : undefined}
-              onClick={() => setPage(item.id)}
-              onMouseEnter={(e) => {
-                if (page === item.id) {
-                  glideRef.current?.removeAttribute('data-on');
-                  return;
-                }
-                if (glideRef.current) {
-                  glideRef.current.style.top = `${e.currentTarget.offsetTop}px`;
-                  glideRef.current.setAttribute('data-on', 'true');
-                }
-              }}
-            >
-              <Icon d={item.icon} size={20} />
-              <span>{item.label}</span>
-              {item.badge !== undefined && <em>{item.badge}</em>}
-            </button>
-          ))}
-          <i className="pill" />
-          <div className="over" aria-hidden="true">
-            {navItems.map((item) => (
-              <div key={item.id} data-open={page === item.id ? 'true' : undefined}>
-                <Icon d={item.icon} size={20} />
-                <span>{item.label}</span>
-                {item.badge !== undefined && <em>{item.badge}</em>}
-              </div>
-            ))}
-          </div>
-        </nav>
-
-        <button type="button" className="scan-card" onClick={handleRefresh} title={t.controls.refresh}>
-          <span className="scan-card-top">
-            <span className="mode-chip" data-sample={mode === 'demo'}>
-              {mode === 'demo' ? t.sidebar.sampleLabel : t.sidebar.liveLabel}
-            </span>
-            <span className="scan-card-time">
-              {report ? formatLocalTimeOnly(report.generatedAt, prefs.lang) : t.sidebar.notLoaded}
-            </span>
-          </span>
-          <b>
-            {report
-              ? t.sidebar.sourcesOk(okSourceCount, visibleSourceStates.length)
-              : t.sidebar.lastScanShort}
-          </b>
-          <small>
-            {report
-              ? `${t.sidebar.skippedShort(totalSkipped)} · ${days}d`
-              : t.sidebar.lastScanShort}
-          </small>
-        </button>
-
-        <div className="side-footer">
-          <span className="side-footer-label">
-            {prefs.lang === 'en' ? 'English' : 'Türkçe'}
-          </span>
           <button
             type="button"
-            className="lang-pill"
+            className="lang-mini-btn"
             aria-label={t.controls.languageLabel}
-            onClick={() => setPrefs((p) => ({ ...p, lang: p.lang === 'en' ? 'tr' : 'en' }))}
+            onClick={() => setPrefs((p) => ({ ...p, lang: p.lang === 'tr' ? 'en' : 'tr' }))}
           >
             {prefs.lang.toUpperCase()}
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
-      <main id="main-content" tabIndex={-1}>
-        <header className="head">
-          <div className="head-title">
-            <h1 key={`${page}-${prefs.lang}`} aria-label={pageTitle}>
-              <Words text={pageTitle} />
-            </h1>
+      {/* Main Workspace */}
+      <main id="main-content" className="desk-main" tabIndex={-1}>
+        <div className="iris-topbar">
+          <div className="topbar-search">
+            <Icon d={ICONS.search} size={15} className="search-ico" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => setTimeout(() => setSearchOpen(false), 160)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value)
+                setSearchOpen(true)
+              }}
+              placeholder={t.controls.searchPalettePlaceholder}
+              aria-label={t.controls.searchPalettePlaceholder}
+            />
+            <kbd className="kbd-chip">{t.controls.searchShortcutHint}</kbd>
+
+            {searchOpen && searchQuery.trim() && (
+              <div className="search-dropdown" role="listbox">
+                {searchResults.projects.length === 0 && searchResults.models.length === 0 ? (
+                  <div className="search-empty">{t.records.noMatches}</div>
+                ) : (
+                  <>
+                    {searchResults.projects.map((p) => (
+                      <button
+                        key={p.projectId}
+                        type="button"
+                        className="search-hit"
+                        onMouseDown={() => {
+                          setSearchQuery('')
+                          setSearchOpen(false)
+                          setSelectedProjectId(p.projectId)
+                          setPage('projects')
+                        }}
+                      >
+                        <span className="hit-kind">{t.nav.projects}</span>
+                        <strong>{p.name}</strong>
+                        <em>{formatTokensCompact(p.tokens, prefs.lang)}</em>
+                      </button>
+                    ))}
+                    {searchResults.models.map((m) => (
+                      <button
+                        key={m.model}
+                        type="button"
+                        className="search-hit"
+                        onMouseDown={() => {
+                          setSearchQuery('')
+                          setSearchOpen(false)
+                          openRecordsWith({ model: m.model })
+                        }}
+                      >
+                        <span className="hit-kind">Model</span>
+                        <strong className="mono-label">{m.model}</strong>
+                        <em>{formatTokensCompact(m.tokens, prefs.lang)}</em>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="tools">
-            <SlidingTabs
-              ariaLabel={t.controls.rangeGroupLabel}
-              value={days}
-              options={[
-                { value: 1 as const, label: t.controls.today },
-                { value: 7 as const, label: t.controls.last7Days },
-              ]}
-              onChange={handleDaysChange}
-            />
+          <div className="topbar-right">
+            <div className="topbar-stamp">
+              <span>{t.sidebar.scanLabel}</span>
+              <strong>{report ? formatLocalTimeOnly(report.generatedAt, prefs.lang) : '--:--'}</strong>
+            </div>
 
             <button
               type="button"
-              className="solid"
-              onClick={handleRefresh}
+              className="topbar-circle"
+              data-active={prefs.privacy ? 'true' : undefined}
+              aria-pressed={prefs.privacy}
+              title={prefs.privacy ? t.controls.privacyOn : t.controls.privacyOff}
+              aria-label={prefs.privacy ? t.controls.privacyOn : t.controls.privacyOff}
+              onClick={togglePrivacy}
+            >
+              <Icon d={prefs.privacy ? ICONS.eyeOff : ICONS.eye} size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="topbar-circle"
+              disabled={!report}
+              title={t.controls.shareReport}
+              aria-label={t.controls.shareReport}
+              onClick={() => setShareOpen(true)}
+            >
+              <Icon d={ICONS.share} size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="topbar-circle topbar-cta-circle"
               disabled={loading || refreshing}
+              title={t.controls.refresh}
+              aria-label={t.controls.refresh}
+              onClick={handleRefresh}
             >
               <Icon d={ICONS.refresh} size={16} className={loading || refreshing ? 'spin' : ''} />
-              <span>{loading || refreshing ? t.controls.refreshing : t.controls.refresh}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Workspace Header + RangePicker + Single Share Card CTA */}
+        <header className="desk-header">
+          <div className="desk-heading">
+            <h1>{pageHeading}</h1>
+            <p className="desk-sub">
+              {report
+                ? t.overview.subtitle(
+                    t.ranges[report.range].label,
+                    formatTokensCompact(visibleTokensTotal, prefs.lang),
+                    deltaSubtitleText,
+                  )
+                : t.states.loadingBody}
+            </p>
+          </div>
+
+          <div className="desk-actions">
+            {page !== 'settings' && (
+              <RangePicker
+                value={range}
+                customFrom={customFrom}
+                customTo={customTo}
+                onChange={handleRangeChange}
+                t={t}
+              />
+            )}
+
+            <button type="button" className="btn-solid" disabled={!report} onClick={() => setShareOpen(true)}>
+              <Icon d={ICONS.share} size={15} />
+              {t.controls.shareReport}
             </button>
           </div>
         </header>
 
-        {/* One-time Initial Demo Banner — disappears permanently on 1-click Clear */}
+        {/* Hero Indigo Demo Banner with Electric Acid-Lime CTA */}
         {mode === 'demo' && (
           <div className="banner banner-demo" role="status">
             <div className="banner-copy">
-              <b>
-                <Icon d={ICONS.alert} size={17} />
+              <strong>
+                <Icon d={ICONS.alert} size={16} />
                 {t.banners.demoTitle}
-              </b>
+              </strong>
               <p>{t.banners.demoBody}</p>
             </div>
-            <button type="button" className="solid" onClick={handleClearDemo}>
-              <Icon d={ICONS.trash} size={15} />
-              {t.controls.clearDemoData}
+            <button type="button" className="btn-cta btn-sm" onClick={() => switchMode('local')}>
+              <Icon d={ICONS.arrow} size={15} />
+              {t.controls.useLocal}
             </button>
           </div>
         )}
 
-        {/* Interactive Tool Filter Bar (Codex / Claude / Antigravity) */}
-        {renderToolSelector()}
-
-        {/* Partial / Missing / Error / Skipped Notice for SELECTED sources only */}
-        {report && partialSources.length > 0 && page !== 'settings' && (
-          <div className="banner banner-partial" role="status">
+        {prefs.privacy && (
+          <div className="banner banner-privacy" role="status">
             <div className="banner-copy">
-              <b>
-                <Icon d={ICONS.alert} size={17} />
-                {t.banners.partialTitle}
-              </b>
-              <div className="banner-meta">
-                {partialSources.map((src) => (
-                  <span key={src.id} className="status-badge on-light" data-status={src.status}>
-                    {SOURCE_LABELS[src.id]}: {t.statusLabels[src.status]}
-                    {src.skipped > 0 ? ` · ${t.banners.partialSkipped(src.skipped)}` : ''}
+              <strong>
+                <Icon d={ICONS.eyeOff} size={16} />
+                {t.banners.privacyTitle}
+              </strong>
+              <p>{t.banners.privacyBody}</p>
+            </div>
+            <button type="button" className="btn-line btn-sm" onClick={togglePrivacy}>
+              {t.controls.privacyDisable}
+            </button>
+          </div>
+        )}
+
+        {goalInfo && goalInfo.pct >= 80 && page !== 'settings' && (
+          <div className="banner banner-goal" role="status">
+            <div className="banner-copy">
+              <strong>{goalInfo.pct >= 100 ? t.banners.goalHit(goalInfo.pct) : t.banners.goalWarn(goalInfo.pct)}</strong>
+            </div>
+          </div>
+        )}
+
+        {renderToolBar()}
+
+        {report && partialSources.length > 0 && page !== 'settings' && (
+          <div className="banner banner-warn" role="status">
+            <div className="banner-copy">
+              <strong>{t.banners.partialTitle}</strong>
+              <div className="banner-chips">
+                {partialSources.map((s) => (
+                  <span key={s.id} className="status-chip" data-status={s.status}>
+                    {SOURCE_LABELS[s.id]}: {t.statusLabels[s.status]}
+                    {s.skipped > 0 ? ` · ${t.banners.partialSkipped(s.skipped)}` : ''}
                   </span>
                 ))}
               </div>
             </div>
-            <button type="button" className="line" onClick={handleRefresh}>
+            <button type="button" className="btn-line btn-sm" onClick={handleRefresh}>
               {t.controls.refresh}
             </button>
           </div>
         )}
 
-        {/* Inline Error Banner when refresh fails */}
-        {errorKind && report && page !== 'settings' && (
-          <div className="banner banner-error" role="alert">
-            <div className="banner-copy">
-              <b>
-                <Icon d={ICONS.alert} size={17} />
-                {t.states.errorTitle}
-              </b>
-              <p>{errorMessage}</p>
-            </div>
-            <button type="button" className="solid" onClick={handleRefresh}>
+        {page === 'settings' ? (
+          renderSettings()
+        ) : errorKind && !report ? (
+          <section className="card error-state" role="alert">
+            <h2>{t.states.errorTitle}</h2>
+            <p>{errorMessage}</p>
+            <button type="button" className="btn-solid" onClick={handleRefresh}>
               {t.controls.retry}
             </button>
-          </div>
-        )}
-
-        {renderDataBody()}
+          </section>
+        ) : loading && !report ? (
+          <section className="card loading-state" role="status">
+            <h2>{t.states.loadingTitle}</h2>
+            <p>{t.states.loadingBody}</p>
+          </section>
+        ) : report ? (
+          page === 'overview' ? (
+            renderOverview(report)
+          ) : page === 'projects' ? (
+            renderProjects()
+          ) : page === 'records' ? (
+            <RecordExplorer
+              mode={report.mode}
+              range={report.range}
+              customFrom={customFrom}
+              customTo={customTo}
+              privacy={prefs.privacy}
+              visibleSources={visibleTokenSources}
+              projects={report.projects}
+              models={report.models}
+              filters={recordFilters}
+              savedFilters={savedFilters}
+              lang={prefs.lang}
+              t={t}
+              onChangeFilters={(patch) => setRecordFilters((f) => ({ ...f, ...patch }))}
+              onResetFilters={() => setRecordFilters(DEFAULT_RECORD_FILTERS)}
+              onSaveFilter={handleSaveFilter}
+              onApplySavedFilter={handleApplySavedFilter}
+              onDeleteSavedFilter={handleDeleteSavedFilter}
+            />
+          ) : (
+            renderLimits(report)
+          )
+        ) : null}
       </main>
+
+      <nav className="mobile-bottom-nav" aria-label={t.nav.mainNavLabel}>
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={page === item.id ? 'page' : undefined}
+            onClick={() => setPage(item.id)}
+          >
+            <Icon d={item.icon} size={18} />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {shareOpen && report && (
+        <ShareCardModal weekly={report.weeklyShare} lang={prefs.lang} t={t} onClose={() => setShareOpen(false)} />
+      )}
+
+      {clearModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.settings.clearConfirmTitle}
+          onClick={() => setClearModalOpen(false)}
+        >
+          <div className="modal-card modal-sm" onClick={(e) => e.stopPropagation()}>
+            <header className="modal-head">
+              <h2>{t.settings.clearConfirmTitle}</h2>
+            </header>
+            <p className="card-sub" style={{ marginBottom: 18 }}>
+              {t.settings.clearConfirmBody}
+            </p>
+            <footer className="modal-foot">
+              <button type="button" className="btn-ghost" onClick={() => setClearModalOpen(false)}>
+                {t.controls.cancel}
+              </button>
+              <button type="button" className="btn-danger" onClick={() => void clearHistory('all')}>
+                {t.controls.confirm}
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
     </div>
-  );
+  )
 }

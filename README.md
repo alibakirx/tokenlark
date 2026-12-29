@@ -1,32 +1,32 @@
-![Tokenlark](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.1/docs/cover.png)
+![Tokenlark](docs/cover.png)
 
 # Tokenlark
 
-See where your coding agents spend tokens and how much Antigravity quota you have left. Tokenlark runs on your computer, with an English or Turkish interface.
+See where your coding agents spend tokens and how much Antigravity quota you have left. Tokenlark runs locally on your computer in English or Turkish, with zero cloud sync, telemetry, or external CDNs.
 
-[24-second demo (MP4)](https://github.com/alibakirx/tokenlark/releases/download/v0.3.1/Tokenlark-v0.3.1-Launch.mp4) · [Release v0.3.1](https://github.com/alibakirx/tokenlark/releases/tag/v0.3.1) · [Setup](#quick-start) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
+[Setup](#quick-start) · [Time ranges](#time-ranges) · [Local history & retention](#local-history-and-retention) · [Privacy & project identity](#privacy-and-project-identity) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
 
-![Overview with seven days of sample token counts and four sample quota gauges](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.1/docs/demo.png)
+![Desktop overview with millimeter graph paper timeline, SVG analog quota dial, and KPI cards (synthetic demo data)](docs/demo.png)
 
 ## Quick start
 
 ### Windows x64
 
-[Download Tokenlark for Windows](https://github.com/alibakirx/tokenlark/releases/download/v0.3.1/Tokenlark-Windows-x64.exe) and double-click the file. The portable app includes its runtime. No installer, administrator privileges or separate Node.js installation are needed. This build is unsigned, so Windows may show a publisher warning. Compare its SHA-256 with the release checksums.
+[Download Tokenlark for Windows (v0.4.0)](https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/Tokenlark-Windows-x64.exe) from [GitHub Releases](https://github.com/alibakirx/tokenlark/releases) and double-click the file. The portable app includes its runtime. No installer, administrator privileges, or separate Node.js installation are needed. This build is unsigned, so Windows may show a publisher warning. Compare its SHA-256 with the release checksums.
 
 ### Run with npx
 
-With Node.js 20.18+ and npm, run the release directly from GitHub in a terminal.
+With Node.js 20.18+ and npm, run the published release directly from GitHub in a terminal:
 
 ```sh
-npx --package=https://github.com/alibakirx/tokenlark/releases/download/v0.3.1/tokenlark-0.3.1.tgz tokenlark
+npx --package=https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/tokenlark-0.4.0.tgz tokenlark
 ```
 
-The dashboard opens in your default browser. If port 4317 is busy, use the alternate address printed in the terminal. Keep the console open and press Ctrl+C to stop. Use `--demo` for sample data, `--local` for local reports, `--no-open` to skip browser launch and `--licenses` for bundled notices. Windows PowerShell users can use `npx.cmd`.
+The dashboard opens in your default browser on `http://127.0.0.1:4317/`. If port 4317 is busy, Tokenlark automatically binds to a free local port and prints the URL. Keep the terminal open and press Ctrl+C to stop. Flags: `--demo`, `--local`, `--no-open`, `--version`, `--licenses`. On Windows PowerShell, use `npx.cmd`.
 
 ### Build from source
 
-Install Node.js 20.18 or newer (22 recommended). Clone the repository or unpack the release ZIP and open the folder containing `package.json`. Skip the first two commands if you downloaded the ZIP.
+Install Node.js 20.18 or newer (22 recommended):
 
 ```sh
 git clone https://github.com/alibakirx/tokenlark.git
@@ -36,49 +36,93 @@ npm run build
 npm start
 ```
 
-Open [Tokenlark](http://127.0.0.1:4317/) in your browser. Keep the terminal open while using the dashboard. Press Ctrl+C to stop it. On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`.
+On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
-1. **Explore the sample report.** The first visit opens with synthetic data. Choose Today or Last 7 Days and switch between Daily and Cumulative charts.
-2. **Switch to your own data.** Select **Clear demo data** or open [local mode](http://127.0.0.1:4317/?mode=local). This leaves your log files untouched. The browser remembers when you dismiss the demo. Reopen [demo mode](http://127.0.0.1:4317/?mode=demo) for screenshots.
-3. **Choose active tools.** Toggle Codex, Claude and Antigravity to change what you see. These controls filter the display. Local mode still scans both token sources.
-4. **Explore a project or export records.** Search Records by project, model, source or date. Select **Export CSV** to save the filtered token rows.
+1. **Explore the sample report.** The first visit opens in Demo mode with synthetic data. Test **1h / 24h / Today / 7d / 1mo / All / Custom**, click a peak slice on the timeline to inspect records, or open **Share card** for a 1080×1350 PNG summary.
+2. **Switch to your own data.** Select **Show my usage** (`Kullanımımı göster`) or open `/?mode=local`. Your original log files are never modified. The browser remembers your chosen mode. Reopen Demo mode anytime via **Settings → Open demo** (`Demoyu aç`) or `/?mode=demo`.
+3. **Choose active tools.** Toggle **Codex**, **Claude**, and **Antigravity** independently. Selecting Antigravity alone focuses the dashboard on quota gauges and history without fabricating zero-token charts.
+4. **Drill down and export.** Click any timeline slice, insight note, breakdown slice, or heatmap cell to jump straight into **Records** with matching filters, switch between **Events** and **Summary**, and download a filtered **CSV** covering every matching record.
 
-## Antigravity quota
+## Time ranges
 
-![Demo of five-hour and weekly remaining percentages for two Antigravity model groups](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.1/docs/quota.png)
+Tokenlark uses a single consistent report timestamp (`generatedAt`), stores event timestamps in UTC, and renders charts and tables in your local timezone.
 
-With the Antigravity CLI installed and signed in, select **Check quota** on Overview. This runs `agy usage --json` and may contact Google. Select **Refresh quota** for an updated reading. Demo mode never invokes the CLI.
+| Range key | Label | Definition | Bucket granularity | Previous comparison |
+| --- | --- | --- | --- | --- |
+| `1h` | Last 1 hour | Rolling 60 minutes `[now - 60m, now]` | 5 minutes | Previous 60 minutes |
+| `24h` | Last 24 hours | Rolling 24 hours `[now - 24h, now]` | 1 hour | Previous 24 hours |
+| `today` | Today | Local midnight `00:00` to `now` | 1 hour | Same elapsed duration yesterday |
+| `7d` | Last 1 week | Rolling 7 days (`168h`) | 1 day | Previous 7 days |
+| `1mo` | Last 1 month | 1 calendar month back (month-end clamped, e.g. Mar 31 → Feb 28/29) | 1 day | Previous equal span |
+| `all` | All time | Earliest accessible valid event to `now` | Adaptive (`1h` / `1d` / `7d` / `1mo`) | Hidden |
+| `custom` | Custom range | User-selected start and end date/time | Adaptive | Previous equal span |
 
-- Gemini Models and Claude and GPT models have separate five-hour and weekly windows. Reset times appear when provided.
-- These percentages stay separate from token totals and CSV exports.
-- Windows uses `%USERPROFILE%\AppData\Local\agy\bin\agy.exe`. Other systems need `agy` on PATH. If the check fails, verify the command in your terminal. The parser expects the supported English group and window labels.
+- **Missing data vs. measured zero:** Empty time buckets appear as visual gaps rather than false zeros. When historical coverage does not reach the previous period, Tokenlark shows **No comparison** instead of misleading growth percentages.
+- **Legacy compatibility:** `GET /api/report?days=1|7&mode=local|demo` remains supported alongside `GET /api/report?mode=local&range=24h`. Duplicate or conflicting parameters return HTTP `400`.
+
+## Antigravity quota & limits
+
+![Antigravity analog quota dial, four model pool windows, and quota history with reset line (synthetic demo data)](docs/quota.png)
+
+With the Antigravity CLI (`agy`) installed and signed in, select **Take first reading** / **Refresh quota** on Overview or Limits. This runs `agy usage --json` on demand and may contact Google. Demo mode never invokes the CLI.
+
+- **Separate model groups and windows:** `Gemini Models` and `Claude and GPT models` each track separate **5-hour** and **Weekly** remaining percentages.
+- **Persistent local quota history:** Successful checks save only `{ capturedAt, group, window, remaining, resetAt }` (never raw CLI output or top-level zero token counters). Quota resets appear as dotted vertical lines on the history chart; expired resets are clearly badged.
+- **Failure safety:** If a refresh fails (`HTTP 503`), Tokenlark preserves the last verified reading with a **Stale data** badge rather than showing `0%`.
+- **Separate export:** Account quotas are never split across projects or mixed into token CSVs. Export quota history separately via **Quota CSV** (`/api/export/quota.csv`).
+- **Account scope notice:** `agy usage --json` does not return a stable account identifier. Use **Clear quota history** on the Limits page if you switch accounts.
+- **Codex rate limits:** Displayed only when verified `rate_limits` fields exist in local Codex logs; Tokenlark never guesses subscription percentages from token totals.
+
+## Records, CSV export & mobile
+
+![Paginated Events & Summary record explorer with time-slice filter chips and CSV export (synthetic demo data)](docs/records.png)
+
+- **Events vs. Summary:** **Events** displays every deduplicated usage event (preserving multiple events in the same minute) with Input, Output, Cache, and Total columns. Unknown component fields render as `—` (never `0`). **Summary** groups by local date, tool, project, and model.
+- **Server-side pagination:** Choose `25`, `50`, or `100` rows per page without loading massive JSON payloads for All time.
+- **Full filtered CSV:** Downloading CSV exports **all** matching filtered records (not only the current page) and neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`).
+
+![Responsive mobile layout showing range selector, KPI cards, and bottom navigation (synthetic demo data)](docs/mobile.png)
+
+## Local history and retention
+
+Tokenlark maintains a versioned, atomically written local history file outside the application folder so previously measured data remains available after restarts:
+
+- **Windows:** `%LOCALAPPDATA%\Tokenlark\history-v1.json`
+- **macOS:** `~/Library/Application Support/Tokenlark/history-v1.json`
+- **Linux:** `${XDG_DATA_HOME:-~/.local/share}/Tokenlark/history-v1.json` (override with `TOKENLARK_DATA_DIR`)
+
+Only numeric token metrics, UTC timestamps, safe folder basenames, hashed project IDs, model names, deduplication hashes, and quota snapshots are persisted. Conversation content, full file paths, OS usernames, and credentials are never stored or sent to the browser.
+
+- **Retention policy:** Defaults to **90 days**; configurable in **Settings** (`30 days`, `90 days`, `365 days`, `Forever`, or `Do not save`). Retention applies strictly to Tokenlark’s own copy — older records still present in `~/.codex` or `~/.claude` remain readable for **All time**.
+- **Confirmed deletion:** **Settings → Clear history** requires explicit confirmation and removes only Tokenlark’s own history file. Source agent logs are never altered.
+
+## Privacy and project identity
+
+- **Real folder names without path leaks:** In Local mode, Tokenlark displays the full workspace folder name (for example `C:\Dev\Client A\Tokenlark Dashboard` → **Tokenlark Dashboard**). Parent directories are stripped and hashed into a stable opaque `projectId`.
+- **Same-name folders stay distinct:** Two different paths sharing the same folder name (e.g. `C:\Work\api` and `/Users/dev/personal/api`) are never merged; each keeps its own ID and receives a short stable discriminator (`api (#...)`). You can assign local display labels on the **Projects** page.
+- **Privacy mode (eye icon in the top bar):** Masks all real folder names, custom labels, saved filter names, search suggestions, charts, tooltips, API payloads, and CSV exports to deterministic aliases (`Project 01`, `Project 02`, ...).
+- **Shareable weekly PNG card:** Generates a local `1080×1350` PNG with totals, 7-day bars, and tool split while keeping project names, paths, and account data hidden. Demo exports carry a `SAMPLE DATA` badge.
 
 ## How counts work
 
-| Source | Default location | Accounting |
+| Source | Default location | Accounting & boundaries |
 | --- | --- | --- |
-| Codex | `~/.codex/sessions` | Counts unique response IDs. Cached input and reasoning are already included. |
-| Claude Code (experimental) | `~/.claude/projects` | Uses the last snapshot per message and request ID. Adds input, output, cache creation and cache reads once. Skips synthetic and error messages. |
+| **Codex** | `~/.codex/sessions` (`CODEX_HOME`) | Prefers `token_usage_record` by unique `response_id`; falls back to deduplicated `last_token_usage` in legacy-only sessions without double-counting `token_count` or adding cumulative `total_token_usage`. Source-reported `total_tokens` takes precedence; `cached_input_tokens` and `reasoning_output_tokens` are shown as subsets rather than added twice. |
+| **Claude Code** | `~/.claude/projects` (`CLAUDE_CONFIG_DIR`) | Uses the final valid snapshot per `(message.id, requestId)`, skipping synthetic and API error entries. Adds `input`, `output`, `cache_creation`, and `cache_read` once. |
 
-Override the parent directories with `CODEX_HOME` or `CLAUDE_CONFIG_DIR`. The scanner checks JSONL files modified since the start of the last seven local calendar days. It can include automated jobs. Missing files, partial logs and unrecognized formats can affect coverage. Claude Code accounting has been tested with synthetic fixtures only.
-
-For Codex sessions without modern usage records in the scanned week, Tokenlark uses `last_token_usage` and deduplicates cumulative checkpoints. Mixed-format sessions can omit older legacy-only events. Token counts do not establish cost or subscription limits.
-
-![Filtered records and CSV export controls showing synthetic data](https://raw.githubusercontent.com/alibakirx/tokenlark/v0.3.1/docs/records.png)
-
-## Privacy and troubleshooting
-
-- Token reports are computed locally. The browser receives summaries with project aliases. Alias numbers may shift when the set of projects changes. Preferences are stored in your browser.
-- **Missing** means no eligible log files were found. **Partial** means some files or rows could not be read. The skipped count covers malformed rows. Check the source directory and date range before interpreting an empty chart.
-- The server binds to `127.0.0.1:4317` without authentication. Use a trusted machine and keep the port private. Share only demo screenshots. Never attach session logs or personal reports to issues.
+- Unchanged files are skipped on refresh via incremental metadata caching; truncated or malformed JSONL lines are counted in **Settings → Data health** without aborting scans.
+- Token counts represent local log records, not billing invoices or subscription quotas.
+- The server binds exclusively to `127.0.0.1` with strict `Host`, `Origin`, `Sec-Fetch-Site`, and custom header guards (`X-Tokenlark`).
 
 ## Development
 
-After building, run `node scripts/smoke.mjs` to verify the bundled CLI outside the repository. For a Windows x64 single executable, run the build on Windows with Node 26.15.1, set `NODE_LICENSE` to the local path of that Node release’s LICENSE file, then run `npm run build:windows`. Verify with `node scripts/smoke.mjs dist/Tokenlark-Windows-x64.exe`.
+```sh
+npm run check           # TypeScript verification
+npm test                # Automated unit & HTTP contract tests
+npm run build           # Production Vite bundle + single-file CLI (dist/tokenlark.cjs)
+node scripts/smoke.mjs  # End-to-end packaged CLI smoke test outside repo
+```
 
-Run `npm test` for the automated tests and `npm run check` for TypeScript. Use `npm run dev` instead of `npm start` during development. Refresh after UI edits and restart after server changes.
-
-- `GET /api/report?days=7&mode=demo` accepts 1 or 7 days and local or demo mode. API defaults are seven days and local mode. See [report types](src/contract.ts).
-- `POST /api/antigravity` requires a same-origin request and the `X-Tokenlark: quota` header. It returns the recognized quota windows.
+For a Windows x64 single executable (`dist/Tokenlark-Windows-x64.exe`), build on Windows x64 with Node SEA support and `NODE_LICENSE` pointing to the Node `LICENSE` file, then run `npm run build:windows` and verify with `node scripts/smoke.mjs dist/Tokenlark-Windows-x64.exe`.
 
 [MIT license](LICENSE)
