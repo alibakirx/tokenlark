@@ -1,13 +1,13 @@
 {
   "name": "tokenlark",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "engines": {
     "node": ">=20.18"
   },
   "scripts": {
     "build": "tsc && vite build --outDir web && node scripts/package.mjs",
-    "test": "tsc && node --test dist/test/report.test.js",
+    "test": "tsc && node --test dist/test/report.test.js dist/test/autopsy.test.js",
     "start": "node dist/tokenlark.cjs --no-open",
     "dev": "tsc && node dist/src/server.js --dev",
     "check": "tsc --noEmit",

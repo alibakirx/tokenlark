@@ -300,3 +300,118 @@ export interface RecordsResponse {
   events?: RecordEventRow[]
   summary?: ReportRow[]
 }
+
+export type CacheBreakReason = 'idle_ttl' | 'model_switch' | 'context_reset' | 'prefix_shift' | 'unknown'
+export type AutopsyFindingKind = 'cache_break' | 'context_tax' | 'large_tool_output' | 'repeated_file_read' | 'spin_loop'
+export type AutopsySeverity = 'high' | 'medium' | 'low'
+export type AutopsyActionCode = 'compact_earlier' | 'add_ignore_rule' | 'trim_mcp_tools' | 'use_line_ranges' | 'break_retry_loop'
+export type HealthGrade = 'A' | 'B' | 'C' | 'D'
+
+export interface SessionTurn {
+  turnIndex: number
+  time: string
+  gapSec: number | null
+  model: string
+  freshInput: number
+  cacheRead: number
+  cacheWrite: number
+  output: number
+  reasoning: number
+  totalTokens: number
+  totalInput: number
+  cacheHitPct: number | null
+  cacheBreak: {
+    reason: CacheBreakReason
+    prevHitPct: number
+    currHitPct: number
+    dropPct: number
+    estWastedTokens: number
+  } | null
+  toolCount: number
+  toolNames: string[]
+  errorToolCount: number
+  largestToolOutputChars: number
+}
+
+export interface AutopsyFinding {
+  id: string
+  kind: AutopsyFindingKind
+  severity: AutopsySeverity
+  turnStart: number
+  turnEnd: number
+  estWastedTokens: number
+  actionCode: AutopsyActionCode
+  params: Record<string, string | number>
+}
+
+export interface AutopsyRecommendation {
+  id: string
+  actionCode: AutopsyActionCode
+  severity: AutopsySeverity
+  estSavableTokens: number
+  copySnippet: string | null
+  params: Record<string, string | number>
+}
+
+export interface SessionSummary {
+  sessionId: string
+  source: Source
+  projectId: string
+  projectName: string
+  primaryModel: string
+  startedAt: string
+  endedAt: string
+  durationSec: number
+  turnCount: number
+  totalTokens: number
+  totalInput: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  freshInputTokens: number
+  outputTokens: number
+  cacheHitPct: number | null
+  contextTaxTokens: number
+  cacheBreakCount: number
+  estWastedTokens: number
+  healthScore: number
+  grade: HealthGrade
+  findingsCount: number
+  topFindingKind: AutopsyFindingKind | null
+}
+
+export interface SessionDetail extends SessionSummary {
+  mode: 'local' | 'demo'
+  privacy: boolean
+  turns: SessionTurn[]
+  findings: AutopsyFinding[]
+  recommendations: AutopsyRecommendation[]
+  shareMetrics: Pick<SessionSummary,
+    'grade' | 'healthScore' | 'cacheHitPct' | 'totalTokens' | 'estWastedTokens' | 'turnCount' |
+    'cacheBreakCount' | 'source' | 'startedAt' | 'endedAt'
+  > & {
+    turnBars: { cacheRead: number; freshAndWrite: number; output: number; hasBreak: boolean }[]
+  }
+}
+
+export interface CachefyOverview {
+  sessionCount: number
+  turnCount: number
+  totalTokens: number
+  weightedCacheHitPct: number | null
+  avgHealthScore: number | null
+  overallGrade: HealthGrade | null
+  totalCacheBreaks: number
+  totalEstWastedTokens: number
+  avgContextTaxTokens: number
+  topIssueKind: AutopsyFindingKind | null
+  bySource: Record<Source, { sessions: number; cacheHitPct: number | null; estWastedTokens: number }>
+}
+
+export interface SessionsListResponse {
+  mode: 'local' | 'demo'
+  generatedAt: string
+  range: RangeKey
+  privacy: boolean
+  overview: CachefyOverview
+  sessions: SessionSummary[]
+}

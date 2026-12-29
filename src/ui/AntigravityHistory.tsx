@@ -170,16 +170,16 @@ export function AntigravityHistory({
                 y={padT}
                 width={plotW}
                 height={plotH}
-                rx={8}
-                fill="#FAF9FE"
-                stroke={PALETTE.line}
+                rx={12}
+                fill="var(--soft)"
+                stroke="var(--line)"
               />
 
               {[0, 25, 50, 75, 100].map((tick) => {
                 const ty = yAt(tick)
                 return (
                   <g key={tick}>
-                    <line x1={padL} x2={padL + plotW} y1={ty} y2={ty} stroke="rgba(106, 100, 138, 0.14)" />
+                    <line x1={padL} x2={padL + plotW} y1={ty} y2={ty} stroke="var(--line-2)" />
                     <text x={padL - 8} y={ty} dy="0.33em" textAnchor="end" className="axis-label">
                       {tick}%
                     </text>

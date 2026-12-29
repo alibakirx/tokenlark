@@ -335,27 +335,27 @@ export function UsageTimeline({
         <svg width={size.width} height={size.height} className="timeline-svg">
           <defs>
             <pattern id={`${uid}-minor`} width="10" height="10" patternUnits="userSpaceOnUse">
-              <path d="M 10 0 L 0 0 0 10" fill="none" stroke="rgba(90, 67, 230, 0.065)" strokeWidth="0.7" />
+              <path d="M 10 0 L 0 0 0 10" fill="none" stroke="var(--grid-minor)" strokeWidth="0.7" />
             </pattern>
             <pattern id={`${uid}-major`} width="50" height="50" patternUnits="userSpaceOnUse">
               <rect width="50" height="50" fill={`url(#${uid}-minor)`} />
-              <path d="M 50 0 L 0 0 0 50" fill="none" stroke="rgba(90, 67, 230, 0.13)" strokeWidth="0.9" />
+              <path d="M 50 0 L 0 0 0 50" fill="none" stroke="var(--grid-major)" strokeWidth="0.9" />
             </pattern>
             <linearGradient id={`${uid}-wash`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={primarySeriesColor} stopOpacity="0.25" />
+              <stop offset="0%" stopColor={primarySeriesColor} stopOpacity="0.24" />
               <stop offset="100%" stopColor={primarySeriesColor} stopOpacity="0.02" />
             </linearGradient>
           </defs>
 
-          <rect x={padL} y={padT} width={plotW} height={plotH} rx={8} fill="#FAF9FE" />
+          <rect x={padL} y={padT} width={plotW} height={plotH} rx={12} fill="var(--soft)" />
           <rect
             x={padL}
             y={padT}
             width={plotW}
             height={plotH}
-            rx={8}
+            rx={12}
             fill={`url(#${uid}-major)`}
-            stroke={PALETTE.line}
+            stroke="var(--line)"
             strokeWidth="1"
           />
 
@@ -363,7 +363,7 @@ export function UsageTimeline({
             const ty = yFor(tv)
             return (
               <g key={tv}>
-                <line x1={padL} x2={padL + plotW} y1={ty} y2={ty} stroke="rgba(106, 100, 138, 0.14)" strokeWidth="1" />
+                <line x1={padL} x2={padL + plotW} y1={ty} y2={ty} stroke="var(--line-2)" strokeWidth="1" />
                 <text x={padL - 8} y={ty} dy="0.34em" textAnchor="end" className="axis-label">
                   {formatTokensCompact(tv, lang)}
                 </text>

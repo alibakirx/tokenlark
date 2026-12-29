@@ -64,7 +64,7 @@ export function InsightNotes({
       const share = Math.round((bestBucket.tokens / totalVisible) * 100)
       notes.push({
         id: 'peak',
-        theme: 'lilac',
+        theme: 'ember',
         kicker: t.overview.notePeakTitle,
         headline: formatBucketSpan(bestBucket.start, bestBucket.end, report.granularity, lang),
         detail:
@@ -87,7 +87,7 @@ export function InsightNotes({
     const pctStr = drv.deltaPct !== null ? ` (+${drv.deltaPct}%)` : ` (${t.overview.deltaNew})`
     notes.push({
       id: 'driver',
-      theme: 'indigo',
+      theme: 'cobalt',
       kicker: t.overview.noteSpikeTitle,
       headline: drv.label,
       detail: `+${formatTokensCompact(drv.deltaTokens, lang)}${pctStr}${drv.topModel ? ` · ${drv.topModel}` : ''}`,
@@ -105,7 +105,7 @@ export function InsightNotes({
     if (top) {
       notes.push({
         id: 'top-project',
-        theme: 'indigo',
+        theme: 'cobalt',
         kicker: t.overview.topProjectsTitle.toUpperCase(),
         headline: top.name,
         detail:
@@ -135,7 +135,7 @@ export function InsightNotes({
       missingForSelected > 0 ? ` · ${t.overview.deltaMissingWarn(missingForSelected)}` : ''
     notes.push({
       id: 'delta',
-      theme: 'rose',
+      theme: 'obsidian',
       kicker: t.overview.noteDeltaTitle,
       headline,
       detail: `${t.overview.deltaVsPrev}${gapPart}`,
@@ -152,7 +152,7 @@ export function InsightNotes({
       const shortGroup = lowest.group.includes('Gemini') ? 'Gemini' : 'Claude & GPT'
       notes.push({
         id: 'quota',
-        theme: 'lime',
+        theme: 'emerald',
         kicker: t.overview.noteQuotaTitle,
         headline: `${shortGroup} · ${lowest.window === '5h' ? t.quota.short5h : t.quota.shortWeek} (%${lowest.remaining})`,
         detail: lowest.expired
@@ -165,7 +165,7 @@ export function InsightNotes({
     } else {
       notes.push({
         id: 'quota-idle',
-        theme: 'lime',
+        theme: 'emerald',
         kicker: t.overview.noteQuotaTitle,
         headline: t.overview.noteQuotaNone,
         detail: t.overview.noteQuotaCheckHint,

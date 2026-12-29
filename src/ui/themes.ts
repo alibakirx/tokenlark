@@ -1,67 +1,83 @@
-import type { Source, ToolId } from '../contract.js'
+import type { HealthGrade, Source, ToolId } from '../contract.js'
 
 export type { ToolId }
 
 export const ALL_TOOLS: ToolId[] = ['codex', 'claude', 'antigravity']
 
 /**
- * Extracted from reference Admin Dashboard v15 ("Iris Admin", Day theme):
- * https://codexrui.com/components/admin-dashboard-v15
+ * Exact color system extracted from reference Dashboard v14 ("Vertix"):
+ * https://codexrui.com/components/dashboard-v14
+ * Applied across the Admin Dashboard v35 ("Salesly") horizontal-topbar 12-col bento layout:
+ * https://codexrui.com/components/admin-dashboard-v35
  */
 export const PALETTE = {
-  page: '#F4F3FA',
-  shell: '#E8E6F4',
-  card: '#FEFEFF',
-  soft: '#F0EEF8',
-  soft2: '#E3E0F1',
-  lilacSurface: '#ECE9FF',
+  // Swiss neutral architectural surfaces (Light mode)
+  page: '#E9E9E9',
+  shell: '#F4F4F4',
+  card: '#FFFFFF',
+  soft: '#F5F5F5',
+  soft2: '#ECECEC',
+  soft3: '#E1E1E1',
 
-  dock1: '#2D2474',
-  dock2: '#1C1652',
-  dock3: '#0E0B30',
-  onDock: '#F3F0FF',
-  deck1: '#30277C',
-  deck2: '#1A144B',
+  // Obsidian solid pills & inverse surfaces
+  solid: '#181818',
+  onSolid: '#FFFFFF',
 
-  ink: '#16122F',
-  ink2: '#403A63',
-  muted: '#6A648A',
-  faint: '#BDB8D6',
-  line: '#DCD8EC',
+  // Hairlines & hatched tracks
+  line: '#ECECEC',
+  line2: '#E3E3E3',
+  hatch: '#DEDEDE',
 
-  solid: '#221A5C',
-  onSolid: '#F5F3FF',
-  cta: '#D7F45F',
-  onCta: '#1B2404',
-  iris: '#5A43E6',
-  accentInk: '#4630C8',
-  lilac: '#BDB3FF',
-  lilac2: '#D3CCFF',
-  onLilac: '#160F3D',
-  limeSoft: '#EEF7D2',
+  // Ink hierarchy
+  ink: '#141414',
+  ink2: '#3B3B3B',
+  muted: '#8C8C8C',
+  faint: '#B9B9B9',
 
-  // Chart series (reference --s1, --s2, --s3, --s4)
-  seriesIris: '#4A36D6',
-  seriesOlive: '#6F9A0E',
-  seriesRose: '#E3528C',
-  seriesViolet: '#7C67F2',
-  seriesIndigo: '#221A5C',
-  seriesSlate: '#8F89B3',
+  // Signature Ember Orange primary accent (--accent / --accent-2 / --accent-deep)
+  accent: '#EF6537',
+  accent2: '#F68B5F',
+  accentDeep: '#E04D1D',
+  accentSoft: '#FDEDE7',
 
-  // Semantic tones (paired with labels/icons)
-  green: '#2F7D18',
-  greenBg: '#E3F4D6',
-  amber: '#8A6200',
-  amberBg: '#FDF1D4',
-  amberDot: '#E8A90E',
-  red: '#C8283F',
-  redBg: '#FDE6EA',
+  // Chart & semantic series (distinct across light & dark)
+  seriesEmber: '#EF6537',
+  seriesCobalt: '#3F74F6',
+  seriesEmerald: '#23A15B',
+  seriesObsidian: '#1B1B1B',
+  seriesViolet: '#7B4FE0',
+  seriesSlate: '#8C8C8C',
+
+  // Status tones (always paired with text/icons)
+  green: '#23A15B',
+  greenBg: '#E5F6EB',
+  red: '#E5484D',
+  redBg: '#FDE9E9',
+  amber: '#C48A00',
+  amberDot: '#F0B400',
+  amberBg: '#FDF4D6',
+  blue: '#3F74F6',
+  blueBg: '#E8EFFE',
+  violet: '#7B4FE0',
+
+  // Legacy-friendly aliases so existing chart imports keep compiling cleanly
+  iris: '#EF6537',
+  accentInk: '#E04D1D',
+  cta: '#EF6537',
+  onCta: '#FFFFFF',
+  deck1: '#181818',
+  deck2: '#141414',
+  lilac2: '#D0D0D5',
+  seriesIris: '#EF6537',
+  seriesOlive: '#23A15B',
+  seriesRose: '#3F74F6',
+  seriesVioletAlias: '#7B4FE0',
 } as const
 
 export const TOOL_COLORS: Record<ToolId, string> = {
-  codex: PALETTE.seriesIris,
-  claude: PALETTE.seriesRose,
-  antigravity: PALETTE.seriesOlive,
+  codex: PALETTE.accent,
+  claude: PALETTE.blue,
+  antigravity: PALETTE.green,
 }
 
 export const TOOL_LABELS: Record<ToolId, string> = {
@@ -80,13 +96,28 @@ export const SOURCE_LABELS: Record<Source, string> = {
   claude: TOOL_LABELS.claude,
 }
 
+export const CACHEFY_COLORS = {
+  cacheRead: PALETTE.green,
+  freshAndWrite: PALETTE.accent,
+  output: PALETTE.seriesObsidian,
+  cacheBreak: PALETTE.red,
+  tax: PALETTE.amberDot,
+} as const
+
+export const GRADE_COLORS: Record<HealthGrade, { fg: string; bg: string }> = {
+  A: { fg: PALETTE.green, bg: PALETTE.greenBg },
+  B: { fg: PALETTE.blue, bg: PALETTE.blueBg },
+  C: { fg: PALETTE.amber, bg: PALETTE.amberBg },
+  D: { fg: PALETTE.red, bg: PALETTE.redBg },
+}
+
 export const DONUT_PALETTE = [
-  PALETTE.seriesIris,
-  PALETTE.seriesOlive,
-  PALETTE.seriesRose,
-  PALETTE.seriesViolet,
-  PALETTE.seriesIndigo,
-  PALETTE.seriesSlate,
+  PALETTE.accent,
+  PALETTE.blue,
+  PALETTE.green,
+  PALETTE.violet,
+  PALETTE.solid,
+  PALETTE.amberDot,
 ]
 
-export const NOTE_THEMES = ['lilac', 'lime', 'rose', 'indigo'] as const
+export const NOTE_THEMES = ['ember', 'emerald', 'cobalt', 'obsidian'] as const

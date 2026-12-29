@@ -1,4 +1,15 @@
-import type { Granularity, RangeKey, RetentionPolicy, Source, SourceStatus } from '../contract.js'
+import type {
+  AutopsyActionCode,
+  AutopsyFindingKind,
+  AutopsySeverity,
+  CacheBreakReason,
+  Granularity,
+  HealthGrade,
+  RangeKey,
+  RetentionPolicy,
+  Source,
+  SourceStatus,
+} from '../contract.js'
 import type { ToolId } from './themes.js'
 
 export type Lang = 'en' | 'tr'
@@ -14,6 +25,7 @@ export interface Messages {
     overview: string
     projects: string
     records: string
+    cachefy: string
     limits: string
     settings: string
     collapseSidebar: string
@@ -44,6 +56,8 @@ export interface Messages {
     customTo: string
     applyCustom: string
     languageLabel: string
+    themeLight: string
+    themeDark: string
     toolsGroupLabel: string
     saveFilter: string
     filterNamePlaceholder: string
@@ -241,9 +255,65 @@ export interface Messages {
     cardDailyBars: string
     close: string
   }
+  cachefy: {
+    title: string
+    subtitle: string
+    openCta: string
+    scopeNotice: string
+    metricWasted: string
+    metricCacheHit: string
+    metricContextTax: string
+    metricBreaks: string
+    metricHealth: string
+    sessionsHeading: string
+    sessionsCount: (n: number) => string
+    turnsUnit: string
+    breaksBadge: (n: number) => string
+    noBreaks: string
+    allSources: string
+    waterfallTitle: string
+    waterfallSub: string
+    legendCacheRead: string
+    legendFresh: string
+    legendOutput: string
+    legendBreak: string
+    turnDetailHint: string
+    turnLabel: (n: number) => string
+    gapLabel: (sec: number) => string
+    toolsLabel: (names: string[]) => string
+    findingsTitle: string
+    findingsEmpty: string
+    recommendationsTitle: string
+    recommendationsEmpty: string
+    copySnippet: string
+    copiedSnippet: string
+    estSave: (tokens: string) => string
+    estWaste: (tokens: string) => string
+    severityLabels: Record<AutopsySeverity, string>
+    gradeCaptions: Record<HealthGrade, string>
+    breakReasons: Record<CacheBreakReason, string>
+    findingKindLabels: Record<AutopsyFindingKind, string>
+    findingTitle: (kind: AutopsyFindingKind, params: Record<string, string | number>) => string
+    findingBody: (kind: AutopsyFindingKind, params: Record<string, string | number>, turnStart: number, turnEnd: number) => string
+    actionTitle: (code: AutopsyActionCode, params: Record<string, string | number>) => string
+    actionBody: (code: AutopsyActionCode, params: Record<string, string | number>) => string
+    shareButton: string
+    shareTitle: string
+    shareSubtitle: string
+    shareCardTitle: string
+    sharePrivacyNote: string
+    sharePrivacyStrip: string
+    loading: string
+    emptyTitle: string
+    emptyBody: string
+    errorBody: string
+    customRangeNote: string
+  }
   settings: {
     title: string
     lookHeading: string
+    themeLabel: string
+    themeHint: string
     languageLabel: string
     languageHint: string
     narrowLabel: string
@@ -316,6 +386,7 @@ export const MESSAGES: Record<Lang, Messages> = {
       overview: 'Overview',
       projects: 'Projects',
       records: 'Records',
+      cachefy: 'Cachefy',
       limits: 'Limits',
       settings: 'Settings',
       collapseSidebar: 'Collapse sidebar',
@@ -354,6 +425,8 @@ export const MESSAGES: Record<Lang, Messages> = {
       customTo: 'End',
       applyCustom: 'Apply',
       languageLabel: 'Language selector',
+      themeLight: 'Switch to light theme',
+      themeDark: 'Switch to dark theme',
       toolsGroupLabel: 'Active tools',
       saveFilter: 'Save filter',
       filterNamePlaceholder: 'Filter name...',
@@ -556,9 +629,123 @@ export const MESSAGES: Record<Lang, Messages> = {
       cardDailyBars: '7-day rhythm',
       close: 'Close',
     },
+    cachefy: {
+      title: 'Cachefy · Session autopsy',
+      subtitle: 'Inspect turn-by-turn prompt cache efficiency, cache breaks, context bloat, and retry loops locally.',
+      openCta: 'Open Cachefy',
+      scopeNotice: 'Cachefy inspects local Codex and Claude Code session logs only. Antigravity quota remains separate in Limits.',
+      metricWasted: 'Est. wasted',
+      metricCacheHit: 'Cache hit',
+      metricContextTax: 'Avg context tax',
+      metricBreaks: 'Cache breaks',
+      metricHealth: 'Health score',
+      sessionsHeading: 'Recent sessions',
+      sessionsCount: (n) => `${n} session${n === 1 ? '' : 's'}`,
+      turnsUnit: 'turns',
+      breaksBadge: (n) => `${n} break${n === 1 ? '' : 's'}`,
+      noBreaks: '0 breaks',
+      allSources: 'All agents',
+      waterfallTitle: 'Turn-by-turn context waterfall',
+      waterfallSub: 'Click any turn bar to inspect cache read, fresh input, tool load, and break reason.',
+      legendCacheRead: 'Cache read',
+      legendFresh: 'Fresh & write',
+      legendOutput: 'Output',
+      legendBreak: 'Cache break',
+      turnDetailHint: 'Select a turn above to inspect exact cache hit %, gap duration, and tool load.',
+      turnLabel: (n) => `Turn #${n}`,
+      gapLabel: (sec) => (sec >= 60 ? `${Math.floor(sec / 60)}m ${Math.round(sec % 60)}s gap` : `${Math.round(sec)}s gap`),
+      toolsLabel: (names) => (names.length ? names.join(', ') : 'No tool calls'),
+      findingsTitle: 'Autopsy findings',
+      findingsEmpty: 'Clean session — no cache breaks, bloat spikes, or retry loops detected.',
+      recommendationsTitle: 'Fix & save recipes',
+      recommendationsEmpty: 'No action needed. Keep reusing warm prefixes in focused sessions.',
+      copySnippet: 'Copy snippet',
+      copiedSnippet: 'Copied!',
+      estSave: (tok) => `Est. savable ~${tok} tok`,
+      estWaste: (tok) => `~${tok} wasted`,
+      severityLabels: { high: 'High', medium: 'Medium', low: 'Low' },
+      gradeCaptions: {
+        A: 'Warm cache · efficient session',
+        B: 'Solid cache · minor overhead',
+        C: 'Noticeable waste · tune context',
+        D: 'Heavy cache loss · inspect breaks',
+      },
+      breakReasons: {
+        idle_ttl: 'Idle TTL gap (≥ 5m)',
+        model_switch: 'Model switched mid-session',
+        context_reset: 'Context compacted or reset',
+        prefix_shift: 'Prompt / tool prefix shifted',
+        unknown: 'Cache prefix invalidated',
+      },
+      findingKindLabels: {
+        cache_break: 'Cache break',
+        context_tax: 'Context tax',
+        large_tool_output: 'Large tool output',
+        repeated_file_read: 'Repeated file read',
+        spin_loop: 'Retry spin loop',
+      },
+      findingTitle: (kind, p) => {
+        if (kind === 'cache_break') return `Cache hit dropped ${Math.round(Number(p.dropPct ?? 0))} pts`
+        if (kind === 'context_tax') return `High turn-1 context tax (${Math.round(Number(p.totalInput ?? 0)).toLocaleString('en-US')} tok)`
+        if (kind === 'large_tool_output') return `Oversized tool output (${Math.round(Number(p.outputChars ?? 0)).toLocaleString('en-US')} chars)`
+        if (kind === 'repeated_file_read') return `Full file re-read ${p.readCount ?? 3}× (${String(p.file ?? 'file')})`
+        return `${p.consecutiveTurns ?? 3}-turn tool retry loop`
+      },
+      findingBody: (kind, p, s, e) => {
+        const span = s === e ? `Turn #${s}` : `Turns #${s}–#${e}`
+        if (kind === 'cache_break') {
+          const reason = String(p.reason ?? 'unknown') as CacheBreakReason
+          const map: Record<CacheBreakReason, string> = {
+            idle_ttl: 'pause exceeded 5 minutes and cooled the prompt cache',
+            model_switch: 'switching models invalidated the prior KV cache',
+            context_reset: 'context shrunk sharply after a reset/compaction',
+            prefix_shift: 'earlier instructions or tool definitions changed',
+            unknown: 'cached prefix could not be reused',
+          }
+          return `${span}: hit rate fell from ${Math.round(Number(p.prevHitPct ?? 0))}% to ${Math.round(Number(p.currHitPct ?? 0))}% (${map[reason] ?? map.unknown}).`
+        }
+        if (kind === 'context_tax') {
+          return `${span}: opened with ${Math.round(Number(p.totalInput ?? 0)).toLocaleString('en-US')} input tokens (threshold ${Math.round(Number(p.threshold ?? 12000)).toLocaleString('en-US')}) before your first code edit.`
+        }
+        if (kind === 'large_tool_output') {
+          return `${span}: a single tool returned ${Math.round(Number(p.outputChars ?? 0)).toLocaleString('en-US')} characters into context, inflating subsequent turns.`
+        }
+        if (kind === 'repeated_file_read') {
+          return `${span}: ${String(p.file ?? 'file')} was read without line ranges ${p.readCount ?? 3} times in one session.`
+        }
+        return `${span}: ${p.consecutiveTurns ?? 3} consecutive high-token turns repeated failing or identical tool calls.`
+      },
+      actionTitle: (code, p) => {
+        if (code === 'compact_earlier') return `Compact or split around turn #${p.turnStart ?? 1}`
+        if (code === 'add_ignore_rule') return 'Ignore bulky build/lock files'
+        if (code === 'trim_mcp_tools') return 'Cap noisy tool outputs & unused MCPs'
+        if (code === 'use_line_ranges') return `Read targeted line ranges for ${String(p.file ?? 'large files')}`
+        return `Interrupt retry loop after 2 failures (turns #${p.turnStart ?? 1}–#${p.turnEnd ?? 1})`
+      },
+      actionBody: (code) => {
+        if (code === 'compact_earlier') return 'Keep prompts inside a single 5-minute warm window, or run /compact before long breaks and model switches.'
+        if (code === 'add_ignore_rule') return 'Exclude dist/, lockfiles, and generated assets so agents never drag them into context.'
+        if (code === 'trim_mcp_tools') return 'Pipe shell commands through head/Select-Object and disable idle MCP servers that bloat every request.'
+        if (code === 'use_line_ranges') return 'Instruct the agent to read only relevant line slices instead of dumping whole files repeatedly.'
+        return 'Pause after 2 failing retries, inspect the root error manually, and send a focused single-turn fix.'
+      },
+      shareButton: 'Share health card',
+      shareTitle: 'Shareable session health card',
+      shareSubtitle: 'Generated locally as a 1080×1350 PNG from sanitized metrics only. Zero prompts, paths, or project names.',
+      shareCardTitle: 'Session Cache Health Report',
+      sharePrivacyNote: 'Safe to share: contains only grade, cache hit %, waste estimate, and turn bars.',
+      sharePrivacyStrip: 'No code, prompts, or project names',
+      loading: 'Analyzing local sessions and prompt cache turns...',
+      emptyTitle: 'No sessions in this range',
+      emptyBody: 'No Codex or Claude Code session logs matched the active range and filters. Try switching to 7d, 1mo, or All time.',
+      errorBody: 'Could not load Cachefy sessions from the local server.',
+      customRangeNote: 'Custom date ranges map to All time in Cachefy.',
+    },
     settings: {
       title: 'Settings',
       lookHeading: 'Workspace preferences',
+      themeLabel: 'Appearance theme',
+      themeHint: 'Switch cleanly between Swiss Light and Obsidian Dark (Dashboard v14 palette).',
       languageLabel: 'Interface language',
       languageHint: 'Switch immediately between English and Turkish.',
       narrowLabel: 'Compact sidebar',
@@ -640,6 +827,7 @@ export const MESSAGES: Record<Lang, Messages> = {
       overview: 'Genel Bakış',
       projects: 'Projeler',
       records: 'Kayıtlar',
+      cachefy: 'Cachefy',
       limits: 'Limitler',
       settings: 'Ayarlar',
       collapseSidebar: 'Kenar çubuğunu daralt',
@@ -678,6 +866,8 @@ export const MESSAGES: Record<Lang, Messages> = {
       customTo: 'Bitiş',
       applyCustom: 'Uygula',
       languageLabel: 'Dil seçimi',
+      themeLight: 'Açık temaya geç',
+      themeDark: 'Koyu temaya geç',
       toolsGroupLabel: 'Aktif araçlar',
       saveFilter: 'Filtreyi kaydet',
       filterNamePlaceholder: 'Filtre adı...',
@@ -880,9 +1070,123 @@ export const MESSAGES: Record<Lang, Messages> = {
       cardDailyBars: '7 günlük ritim',
       close: 'Kapat',
     },
+    cachefy: {
+      title: 'Cachefy · Oturum otopsisi',
+      subtitle: 'Tur bazlı önbellek verimini, kırılma anlarını, bağlam şişkinliğini ve kısır döngüleri yerelde incele.',
+      openCta: 'Cachefy’ı aç',
+      scopeNotice: 'Cachefy yalnızca yerel Codex ve Claude Code oturum günlüklerini inceler. Antigravity kotası Limitler sekmesinde ayrı kalır.',
+      metricWasted: 'Tahmini israf',
+      metricCacheHit: 'Önbellek isabeti',
+      metricContextTax: 'Ort. başlangıç yükü',
+      metricBreaks: 'Önbellek kırılması',
+      metricHealth: 'Sağlık puanı',
+      sessionsHeading: 'İncelenen oturumlar',
+      sessionsCount: (n) => `${n} oturum`,
+      turnsUnit: 'tur',
+      breaksBadge: (n) => `${n} kırılma`,
+      noBreaks: '0 kırılma',
+      allSources: 'Tüm ajanlar',
+      waterfallTitle: 'Tur bazlı bağlam şelalesi',
+      waterfallSub: 'Önbellek okuma, taze girdi, araç yükü ve kırılma nedenini görmek için herhangi bir tura tıklayın.',
+      legendCacheRead: 'Önbellek okuma',
+      legendFresh: 'Taze & yazma',
+      legendOutput: 'Çıktı',
+      legendBreak: 'Kırılma',
+      turnDetailHint: 'Önbellek oranını, bekleme süresini ve araç yükünü görmek için yukarıdan bir tur seçin.',
+      turnLabel: (n) => `${n}. Tur`,
+      gapLabel: (sec) => (sec >= 60 ? `${Math.floor(sec / 60)} dk ${Math.round(sec % 60)} sn ara` : `${Math.round(sec)} sn ara`),
+      toolsLabel: (names) => (names.length ? names.join(', ') : 'Araç çağrısı yok'),
+      findingsTitle: 'Otopsi bulguları',
+      findingsEmpty: 'Temiz oturum — önbellek kırılması, çıktı şişkinliği veya tekrar döngüsü tespit edilmedi.',
+      recommendationsTitle: 'Tasarruf reçetesi',
+      recommendationsEmpty: 'Ek işlem gerekmiyor. Sıcak önbelleği odaklı oturumlarda korumaya devam edin.',
+      copySnippet: 'Kuralı kopyala',
+      copiedSnippet: 'Kopyalandı!',
+      estSave: (tok) => `Tahmini tasarruf ~${tok} tok`,
+      estWaste: (tok) => `~${tok} israf`,
+      severityLabels: { high: 'Yüksek', medium: 'Orta', low: 'Düşük' },
+      gradeCaptions: {
+        A: 'Sıcak önbellek · verimli oturum',
+        B: 'İyi önbellek · ufak yükler var',
+        C: 'Belirgin israf · bağlamı inceltin',
+        D: 'Ağır önbellek kaybı · kırılmaları inceleyin',
+      },
+      breakReasons: {
+        idle_ttl: 'Bekleme süresi aşıldı (≥ 5 dk)',
+        model_switch: 'Oturum ortasında model değişti',
+        context_reset: 'Bağlam sıfırlandı veya sıkıştırıldı',
+        prefix_shift: 'Ön ek / araç şeması kaydı',
+        unknown: 'Önbellek ön eki geçersizleşti',
+      },
+      findingKindLabels: {
+        cache_break: 'Önbellek kırılması',
+        context_tax: 'Giriş vergisi',
+        large_tool_output: 'Dev araç çıktısı',
+        repeated_file_read: 'Tekrarlı dosya okuma',
+        spin_loop: 'Kısır döngü',
+      },
+      findingTitle: (kind, p) => {
+        if (kind === 'cache_break') return `Önbellek isabeti ${Math.round(Number(p.dropPct ?? 0))} puan düştü`
+        if (kind === 'context_tax') return `Yüksek 1. tur giriş yükü (${Math.round(Number(p.totalInput ?? 0)).toLocaleString('tr-TR')} tok)`
+        if (kind === 'large_tool_output') return `Aşırı büyük araç çıktısı (${Math.round(Number(p.outputChars ?? 0)).toLocaleString('tr-TR')} karakter)`
+        if (kind === 'repeated_file_read') return `Aynı dosya ${p.readCount ?? 3}× tam okundu (${String(p.file ?? 'dosya')})`
+        return `${p.consecutiveTurns ?? 3} turluk araç tekrar döngüsü`
+      },
+      findingBody: (kind, p, s, e) => {
+        const span = s === e ? `${s}. Tur` : `${s}–${e}. Turlar`
+        if (kind === 'cache_break') {
+          const reason = String(p.reason ?? 'unknown') as CacheBreakReason
+          const map: Record<CacheBreakReason, string> = {
+            idle_ttl: '5 dakikadan uzun ara verildiği için önbellek soğudu',
+            model_switch: 'model değişimi önceki KV önbelleğini sıfırladı',
+            context_reset: 'sıkıştırma/sıfırlama sonrası bağlam keskin biçimde küçüldü',
+            prefix_shift: 'önceki talimatlar veya araç listesi değişti',
+            unknown: 'önceki önbellek ön eki yeniden kullanılamadı',
+          }
+          return `${span}: önbellek oranı %${Math.round(Number(p.prevHitPct ?? 0))} seviyesinden %${Math.round(Number(p.currHitPct ?? 0))} seviyesine indi (${map[reason] ?? map.unknown}).`
+        }
+        if (kind === 'context_tax') {
+          return `${span}: daha ilk kod hamlesinden önce ${Math.round(Number(p.totalInput ?? 0)).toLocaleString('tr-TR')} girdi tokenı ile açıldı (eşik ${Math.round(Number(p.threshold ?? 12000)).toLocaleString('tr-TR')}).`
+        }
+        if (kind === 'large_tool_output') {
+          return `${span}: tek bir araç bağlama ${Math.round(Number(p.outputChars ?? 0)).toLocaleString('tr-TR')} karakter döndürerek sonraki turları şişirdi.`
+        }
+        if (kind === 'repeated_file_read') {
+          return `${span}: ${String(p.file ?? 'dosya')} tek oturumda satır aralığı olmadan ${p.readCount ?? 3} kez baştan okundu.`
+        }
+        return `${span}: arka arkaya ${p.consecutiveTurns ?? 3} yüksek tokenlı turda hatalı veya aynı araç çağrısı tekrarlandı.`
+      },
+      actionTitle: (code, p) => {
+        if (code === 'compact_earlier') return `${p.turnStart ?? 1}. tur civarında sıkıştır veya oturumu böl`
+        if (code === 'add_ignore_rule') return 'Şişkin derleme/kilit dosyalarını dışla'
+        if (code === 'trim_mcp_tools') return 'Büyük komut çıktılarını ve boş MCP’leri sınırla'
+        if (code === 'use_line_ranges') return `${String(p.file ?? 'Büyük dosyalar')} için satır aralığı kullan`
+        return `2 başarısız denemede döngüyü kes (${p.turnStart ?? 1}–${p.turnEnd ?? 1}. turlar)`
+      },
+      actionBody: (code) => {
+        if (code === 'compact_earlier') return 'Mesajları 5 dakikalık sıcak pencere içinde tutun ya da uzun molalardan ve model değişiminden önce /compact kullanın.'
+        if (code === 'add_ignore_rule') return 'dist/, lockfile ve üretim çıktıları bağlama çekilmesin diye ajan dışlama kuralları ekleyin.'
+        if (code === 'trim_mcp_tools') return 'Komut çıktılarını Select-Object/head ile kısaltın ve kullanılmayan MCP sunucularını kapatın.'
+        if (code === 'use_line_ranges') return 'Ajanın tüm dosyayı defalarca okuması yerine yalnızca ilgili satır aralığını okumasını kurala bağlayın.'
+        return 'Aynı hata 2 kez üst üste gelirse döngüyü durdurup kök hatayı netleştirerek tek turda düzeltme isteyin.'
+      },
+      shareButton: 'Sağlık kartı paylaş',
+      shareTitle: 'Paylaşılabilir oturum sağlık kartı',
+      shareSubtitle: 'Yalnızca anonim metriklerden yerelde 1080×1350 PNG üretilir. Sohbet metni, dosya yolu veya proje adı içermez.',
+      shareCardTitle: 'Oturum Önbellek Sağlık Raporu',
+      sharePrivacyNote: 'Paylaşım güvenli: yalnızca not, önbellek %, tahmini israf ve tur çubukları yer alır.',
+      sharePrivacyStrip: 'Kod, sohbet veya proje adı içermez',
+      loading: 'Yerel oturumlar ve önbellek turları analiz ediliyor...',
+      emptyTitle: 'Bu aralıkta oturum bulunamadı',
+      emptyBody: 'Seçili aralık ve filtrelerle eşleşen Codex veya Claude Code oturumu yok. 1 hafta, 1 ay veya Tümü aralığını deneyin.',
+      errorBody: 'Cachefy oturumları yerel sunucudan alınamadı.',
+      customRangeNote: 'Özel tarih aralığı Cachefy’da Tümü olarak incelenir.',
+    },
     settings: {
       title: 'Ayarlar',
       lookHeading: 'Çalışma alanı tercihleri',
+      themeLabel: 'Görünüm teması',
+      themeHint: 'Açık (Swiss Light) ve Koyu (Obsidian Dark) arasında anında geçiş yapın.',
       languageLabel: 'Arayüz dili',
       languageHint: 'Türkçe ve İngilizce arasında anında geçiş yapın.',
       narrowLabel: 'Dar kenar çubuğu',

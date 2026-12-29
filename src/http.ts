@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage, type RequestListener } from 'node:h
 import { extname } from 'node:path'
 import { queryQuota } from './antigravity.js'
 import type { RangeKey, RetentionPolicy, Source } from './contract.js'
-import { buildReport, exportQuotaCsv, exportRecordsCsv, queryRecords } from './core/report.js'
+import { listSessions, sessionDetail } from './core/autopsy.js'
+import { buildReport, DEFAULT_ROOTS, exportQuotaCsv, exportRecordsCsv, queryRecords } from './core/report.js'
 import { LocalStore } from './core/store.js'
 
 const TYPES: Record<string, string> = {
@@ -191,6 +192,40 @@ export function app(
     if (req.method !== 'GET') return fail(405)
 
     try {
+      if (pathname === '/api/sessions' || pathname === '/api/session') {
+        const list = pathname === '/api/sessions'
+        const allowed = list ? ['mode', 'privacy', 'range', 'source', 'projectId'] : ['mode', 'privacy', 'id']
+        if (hasDuplicateParams(q, allowed)) return fail(400)
+
+        const mode = q.get('mode') ?? 'local'
+        const privacy = q.get('privacy') ?? '1'
+        if ((mode !== 'local' && mode !== 'demo') || (privacy !== '0' && privacy !== '1')) return fail(400)
+        const options = { mode, privacy: privacy === '1', paths: opts.paths ?? DEFAULT_ROOTS } as const
+
+        if (list) {
+          const range = (q.get('range') ?? '7d') as RangeKey
+          const source = q.get('source') ?? 'all'
+          const projectId = q.get('projectId')
+          if (!VALID_RANGES.includes(range) || range === 'custom' ||
+            (source !== 'all' && source !== 'codex' && source !== 'claude') ||
+            (projectId !== null && !/^[\w-]{1,64}$/.test(projectId))) {
+            return fail(400)
+          }
+          const body = await listSessions({ ...options, range, source, projectId })
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify(body))
+          return
+        }
+
+        const id = q.get('id')
+        if (!id || !/^(?:sess_[a-f0-9]{24}|demo_sess_[a-z]+)$/.test(id)) return fail(404)
+        const body = await sessionDetail(id, options)
+        if (!body) return fail(404)
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(body))
+        return
+      }
+
       if (pathname === '/api/report') {
         const allowed = ['days', 'mode', 'range', 'from', 'to', 'privacy']
         if (hasDuplicateParams(q, allowed)) return fail(400)

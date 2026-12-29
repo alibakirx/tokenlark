@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
+  CachefyOverview,
   DailyGoal,
   QuotaRow,
   RangeKey,
@@ -7,11 +8,13 @@ import type {
   ReportBucket,
   RetentionPolicy,
   SavedFilter,
+  SessionsListResponse,
   Source,
   SourcePeriodComparison,
 } from '../contract.js'
 import { AntigravityHistory } from './AntigravityHistory.js'
 import { BreakdownDonut } from './BreakdownDonut.js'
+import { CachefyView } from './CachefyView.js'
 import { ActivityHeatmapCard, TokenComponentsCard } from './HeatmapAndComponents.js'
 import { InsightNotes, type InsightNoteAction } from './InsightNotes.js'
 import {
@@ -27,27 +30,40 @@ import { QuotaDial, type DialQuotaItem } from './QuotaDial.js'
 import { createQuotaSessionController } from './quotaGuard.js'
 import { RangePicker } from './RangePicker.js'
 import { RecordExplorer, type RecordsFilterState } from './RecordExplorer.js'
+import { SegmentedGauge } from './SegmentedGauge.js'
 import { ShareCardModal } from './ShareCardModal.js'
-import { ALL_TOOLS, PALETTE, SOURCE_COLORS, SOURCE_LABELS, TOOL_COLORS, TOOL_LABELS, type ToolId } from './themes.js'
+import {
+  ALL_TOOLS,
+  GRADE_COLORS,
+  PALETTE,
+  SOURCE_COLORS,
+  SOURCE_LABELS,
+  TOOL_COLORS,
+  TOOL_LABELS,
+  type ToolId,
+} from './themes.js'
 import { UsageTimeline } from './UsageTimeline.js'
 
-type PageId = 'overview' | 'projects' | 'records' | 'limits' | 'settings'
+type PageId = 'overview' | 'projects' | 'records' | 'cachefy' | 'limits' | 'settings'
+type ThemeMode = 'light' | 'dark'
 
 interface UiPrefs {
   lang: Lang
-  narrow: boolean
+  theme: ThemeMode
   animations: boolean
   privacy: boolean
   selectedTools: Record<ToolId, boolean>
 }
 
-const PREFS_KEY = 'tokenlark_ui_prefs_v4'
+const PREFS_KEY = 'tokenlark_ui_prefs_v5'
+const PREVIOUS_PREFS_KEY = 'tokenlark_ui_prefs_v4'
 const DEMO_CLEARED_KEY = 'tokenlark_demo_cleared_v1'
 
 const ICONS = {
   overview: 'M4 4h7v8H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 14h7v6H4z',
   projects: 'M3.5 7.5h6l2 2h9v10.5h-17z',
   records: 'M4 6h16M4 12h16M4 18h11',
+  cachefy: 'M13 2L4 14h7l-1 8 10-12h-7l0-8Z',
   limits: 'M12 14l4-4M4.6 18.4A9 9 0 1 1 19.4 18.4',
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4ZM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z',
   refresh: 'M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5',
@@ -55,8 +71,8 @@ const ICONS = {
   eye: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6ZM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
   eyeOff: 'M3 3l18 18M10.6 10.6a2.5 2.5 0 0 0 2.8 2.8M6.6 6.7C4.2 8.2 2.5 12 2.5 12s3.5 6 9.5 6c1.7 0 3.3-.4 4.7-1.1M14.1 6.2c3.9.9 6.6 4.4 7.4 5.8 0 0-1.1 1.9-3 3.5',
   share: 'M12 3v12m-4-8 4-4 4 4M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4',
-  collapse: 'M15 6l-6 6 6 6',
-  expand: 'M9 6l6 6-6 6',
+  sun: 'M12 4v2m0 12v2M4 12h2m12 0h2m-2.3-5.7-1.4 1.4M7.7 16.3l-1.4 1.4m0-11.4 1.4 1.4m8.6 8.6 1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+  moon: 'M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z',
   star: 'M12 3.5 14.6 8.8l5.9.9-4.3 4.2 1 5.9L12 17l-5.2 2.8 1-5.9-4.3-4.2 5.9-.9Z',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   alert: 'M12 9v4m0 3.5h.01M10.3 4.6 2.8 18a1.8 1.8 0 0 0 1.6 2.7h15.2a1.8 1.8 0 0 0 1.6-2.7L13.7 4.6a1.9 1.9 0 0 0-3.4 0Z',
@@ -74,7 +90,7 @@ function Icon({ d, size = 17, className = '' }: { d: string; size?: number; clas
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="1.85"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -87,8 +103,8 @@ function Icon({ d, size = 17, className = '' }: { d: string; size?: number; clas
 function MiniSparkline({ values, color }: { values: number[]; color: string }) {
   const safe = values.length >= 2 ? values : [0, ...(values.length ? values : [0])]
   const max = Math.max(1, ...safe)
-  const w = 86
-  const h = 28
+  const w = 84
+  const h = 26
   const pts = safe.map((v, i) => {
     const x = (i / Math.max(1, safe.length - 1)) * (w - 4) + 2
     const y = h - 3 - (v / max) * (h - 6)
@@ -96,7 +112,7 @@ function MiniSparkline({ values, color }: { values: number[]; color: string }) {
   })
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="kpi-spark" aria-hidden="true">
-      <polyline fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={pts.join(' ')} />
+      <polyline fill="none" stroke={color} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" points={pts.join(' ')} />
     </svg>
   )
 }
@@ -104,13 +120,13 @@ function MiniSparkline({ values, color }: { values: number[]; color: string }) {
 function loadPrefs(): UiPrefs {
   const defaults: UiPrefs = {
     lang: 'tr',
-    narrow: false,
+    theme: 'light',
     animations: true,
     privacy: false,
     selectedTools: { codex: true, claude: true, antigravity: true },
   }
   try {
-    const raw = localStorage.getItem(PREFS_KEY)
+    const raw = localStorage.getItem(PREFS_KEY) ?? localStorage.getItem(PREVIOUS_PREFS_KEY)
     if (!raw) {
       const navLang = navigator.language?.toLowerCase() ?? ''
       return { ...defaults, lang: navLang.startsWith('tr') ? 'tr' : 'en' }
@@ -125,7 +141,7 @@ function loadPrefs(): UiPrefs {
     if (!nextSel.codex && !nextSel.claude && !nextSel.antigravity) nextSel.codex = true
     return {
       lang: parsed.lang === 'tr' ? 'tr' : 'en',
-      narrow: Boolean(parsed.narrow),
+      theme: parsed.theme === 'dark' ? 'dark' : 'light',
       animations: parsed.animations !== false,
       privacy: Boolean(parsed.privacy),
       selectedTools: nextSel,
@@ -190,7 +206,15 @@ export function App() {
   const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [toolHint, setToolHint] = useState(false)
 
-  // Live Antigravity check state (strictly isolated by abort + session epoch + request ID!)
+  // Live Cachefy overview pulse for Overview Row 1
+  const [cachefyPulse, setCachefyPulse] = useState<CachefyOverview | null>(null)
+  const [cachefyProjectId, setCachefyProjectId] = useState<string | null>(null)
+
+  // Overview compact quota arc selector
+  const [ovQuotaGroup, setOvQuotaGroup] = useState<string>('Claude and GPT models')
+  const [ovQuotaWin, setOvQuotaWin] = useState<'5h' | 'week'>('5h')
+
+  // Live Antigravity check state (strictly isolated by abort + session epoch + request ID)
   const [quotaChecking, setQuotaChecking] = useState(false)
   const [quotaStale, setQuotaStale] = useState(false)
   const [quotaError, setQuotaError] = useState(false)
@@ -219,8 +243,18 @@ export function App() {
   const [clearModalOpen, setClearModalOpen] = useState(false)
   const [goalDraft, setGoalDraft] = useState<string>('250000')
 
+  // Sliding horizontal tab pill measurement (admin-dashboard-v35 .tab-pill)
+  const tabsWrapRef = useRef<HTMLDivElement | null>(null)
+  const tabRefs = useRef<Partial<Record<PageId, HTMLButtonElement | null>>>({})
+  const [tabPill, setTabPill] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  })
+
   // Request cancellation & mode session epoch guards
   const abortRef = useRef<AbortController | null>(null)
+  const pulseAbortRef = useRef<AbortController | null>(null)
   const reqIdRef = useRef(0)
   const modeSessionRef = useRef(0)
   const quotaCtrlRef = useRef(createQuotaSessionController(mode))
@@ -240,6 +274,7 @@ export function App() {
   useEffect(() => {
     const root = document.documentElement
     root.lang = prefs.lang
+    root.setAttribute('data-theme', prefs.theme)
     if (prefs.animations) root.removeAttribute('data-still')
     else root.setAttribute('data-still', '')
     try {
@@ -249,12 +284,60 @@ export function App() {
     }
   }, [prefs])
 
+  // Measure active horizontal tab pill position whenever page/lang/window resizes
+  const measureTabPill = useCallback(() => {
+    const wrap = tabsWrapRef.current
+    const activeBtn = tabRefs.current[page]
+    if (!wrap || !activeBtn) return
+    const wr = wrap.getBoundingClientRect()
+    const br = activeBtn.getBoundingClientRect()
+    setTabPill({ left: br.left - wr.left, width: br.width, ready: br.width > 0 })
+  }, [page])
+
+  useLayoutEffect(() => {
+    measureTabPill()
+  }, [measureTabPill, prefs.lang, report])
+
+  useEffect(() => {
+    window.addEventListener('resize', measureTabPill)
+    return () => window.removeEventListener('resize', measureTabPill)
+  }, [measureTabPill])
+
   const reportSelection = useRef<{
     range: RangeKey
     mode: 'local' | 'demo'
     privacy: boolean
     custom?: { from: string; to: string }
   }>({ range, mode, privacy: prefs.privacy })
+
+  const fetchCachefyPulse = useCallback(
+    async (nextRange: RangeKey, nextMode: 'local' | 'demo', nextPrivacy: boolean, session: number) => {
+      pulseAbortRef.current?.abort()
+      const ctrl = new AbortController()
+      pulseAbortRef.current = ctrl
+      const effRange = nextRange === 'custom' ? 'all' : nextRange
+      const qs = new URLSearchParams({
+        mode: nextMode,
+        range: effRange,
+        source: 'all',
+        privacy: nextPrivacy ? '1' : '0',
+      })
+      try {
+        const res = await fetch(`/api/sessions?${qs.toString()}`, {
+          signal: ctrl.signal,
+          headers: { Accept: 'application/json' },
+        })
+        if (ctrl.signal.aborted || session !== modeSessionRef.current || !res.ok) return
+        const json = (await res.json()) as SessionsListResponse
+        if (ctrl.signal.aborted || session !== modeSessionRef.current ||
+          json.mode !== nextMode || json.privacy !== nextPrivacy || json.range !== effRange) return
+        setCachefyPulse(json.overview)
+      } catch {
+        /* non-blocking pulse */
+      }
+    },
+    [],
+  )
 
   const fetchReport = useCallback(
     async (
@@ -273,6 +356,7 @@ export function App() {
 
       if (clearExisting) {
         setReport(null)
+        setCachefyPulse(null)
         setLoading(true)
         setRefreshing(false)
       } else {
@@ -280,6 +364,8 @@ export function App() {
       }
       setErrorKind(null)
       setErrorStatus(null)
+
+      void fetchCachefyPulse(nextRange, nextMode, nextPrivacy, session)
 
       const qs = new URLSearchParams({
         mode: nextMode,
@@ -325,10 +411,9 @@ export function App() {
         }
       }
     },
-    [],
+    [fetchCachefyPulse],
   )
 
-  // Quota and settings can finish after the user has changed filters.
   const refreshSelectedReport = (clearExisting: boolean) => {
     const selection = reportSelection.current
     void fetchReport(selection.range, selection.mode, selection.privacy, clearExisting, selection.custom)
@@ -338,18 +423,16 @@ export function App() {
     void fetchReport(range, mode, prefs.privacy, true, customFrom && customTo ? { from: customFrom, to: customTo } : undefined)
     return () => {
       abortRef.current?.abort()
+      pulseAbortRef.current?.abort()
       quotaCtrlRef.current.dispose()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Keyboard shortcuts: Ctrl/Cmd+B (sidebar) & Ctrl/Cmd+K (search) & Escape
+  // Keyboard shortcuts: Ctrl/Cmd+K (search) & Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault()
-        setPrefs((p) => ({ ...p, narrow: !p.narrow }))
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setSearchOpen(true)
         searchInputRef.current?.focus()
@@ -379,10 +462,11 @@ export function App() {
   }
 
   const switchMode = (next: 'local' | 'demo') => {
-    // Invalidate ALL in-flight report & quota requests immediately before transitioning modes
     modeSessionRef.current += 1
     abortRef.current?.abort()
     abortRef.current = null
+    pulseAbortRef.current?.abort()
+    pulseAbortRef.current = null
     quotaCtrlRef.current.switchMode(next)
 
     try {
@@ -398,8 +482,11 @@ export function App() {
     setQuotaStale(false)
     setQuotaError(false)
     setLiveQuotaOverride(null)
+    setCachefyPulse(null)
+    setCachefyProjectId(null)
     setRecordFilters(DEFAULT_RECORD_FILTERS)
     setSelectedProjectId(null)
+    setShareOpen(false)
     setPage('overview')
     window.scrollTo(0, 0)
     void fetchReport(range, next, prefs.privacy, true, customFrom && customTo ? { from: customFrom, to: customTo } : undefined)
@@ -435,7 +522,7 @@ export function App() {
     }))
   }
 
-  // On-demand Antigravity quota check: strictly guarded by session-scoped controller!
+  // On-demand Antigravity quota check: strictly guarded by session-scoped controller
   const handleCheckAntigravity = async () => {
     setQuotaError(false)
     await quotaCtrlRef.current.check({
@@ -505,6 +592,12 @@ export function App() {
     window.scrollTo({ top: 0, behavior: prefs.animations ? 'smooth' : 'auto' })
   }
 
+  const openCachefyForProject = (projectId: string | null) => {
+    setCachefyProjectId(projectId)
+    setPage('cachefy')
+    window.scrollTo({ top: 0, behavior: prefs.animations ? 'smooth' : 'auto' })
+  }
+
   const handleTimelineSelectBucket = (bucket: ReportBucket) => {
     openRecordsWith({
       view: 'events',
@@ -537,7 +630,6 @@ export function App() {
     return visibleTokenSources.reduce((s, src) => s + report.summary.eventsBySource[src], 0)
   }, [report, visibleTokenSources])
 
-  // Exact per-tool previous-period comparison matching active selected tools
   const visiblePrevious: SourcePeriodComparison | null = useMemo(() => {
     if (!report || !report.previous || report.range === 'all' || visibleTokenSources.length === 0) return null
     if (visibleTokenSources.length === 2) {
@@ -580,16 +672,6 @@ export function App() {
       }))
       .filter((m) => m.visibleEvents > 0)
       .sort((a, b) => b.visibleTokens - a.visibleTokens || b.visibleEvents - a.visibleEvents)
-  }, [report, visibleTokenSources])
-
-  const kpiSparkValues = useMemo(() => {
-    if (!report) return []
-    return report.buckets.map((b) => visibleTokenSources.reduce((s, src) => s + b.bySource[src], 0))
-  }, [report, visibleTokenSources])
-
-  const kpiEventSparkValues = useMemo(() => {
-    if (!report) return []
-    return report.buckets.map((b) => visibleTokenSources.reduce((s, src) => s + b.eventsBySource[src], 0))
   }, [report, visibleTokenSources])
 
   const dialItems: DialQuotaItem[] = useMemo(() => {
@@ -679,12 +761,13 @@ export function App() {
 
   const partialSources = report?.sources.filter((s) => selectedTools[s.id] && (s.status !== 'ok' || s.skipped > 0)) ?? []
 
-  const navItems: { id: PageId; label: string; icon: string; section: 'workspace' | 'analysis' | 'system'; badge?: number }[] = [
-    { id: 'overview', label: t.nav.overview, icon: ICONS.overview, section: 'workspace' },
-    { id: 'projects', label: t.nav.projects, icon: ICONS.projects, section: 'analysis', badge: visibleProjects.length || undefined },
-    { id: 'records', label: t.nav.records, icon: ICONS.records, section: 'analysis', badge: report ? visibleEventsTotal : undefined },
-    { id: 'limits', label: t.nav.limits, icon: ICONS.limits, section: 'analysis', badge: dialItems.length || undefined },
-    { id: 'settings', label: t.nav.settings, icon: ICONS.settings, section: 'system' },
+  const navItems: { id: PageId; label: string; icon: string }[] = [
+    { id: 'overview', label: t.nav.overview, icon: ICONS.overview },
+    { id: 'projects', label: t.nav.projects, icon: ICONS.projects },
+    { id: 'records', label: t.nav.records, icon: ICONS.records },
+    { id: 'cachefy', label: t.nav.cachefy, icon: ICONS.cachefy },
+    { id: 'limits', label: t.nav.limits, icon: ICONS.limits },
+    { id: 'settings', label: t.nav.settings, icon: ICONS.settings },
   ]
 
   const activeProject = useMemo(() => {
@@ -762,7 +845,7 @@ export function App() {
             </div>
           </div>
 
-          <div className="main-split">
+          <div className="v35-bento-main">
             <AntigravityHistory
               mode={rep.mode}
               range={rep.range}
@@ -803,95 +886,229 @@ export function App() {
         : null
 
     const topModel = visibleModels[0] ?? null
-    const maxProjTok = Math.max(1, visibleProjects[0]?.visibleTokens ?? 1)
+    const ovQuotaActive =
+      dialItems.find((i) => i.group === ovQuotaGroup && i.window === ovQuotaWin) ?? dialItems[0] ?? null
+    const ovQuotaPct = ovQuotaActive ? Math.max(0, Math.min(100, Math.round(ovQuotaActive.remaining))) : null
+    const ovQuotaTone: 'green' | 'amber' | 'red' | 'ember' =
+      ovQuotaPct === null ? 'ember' : ovQuotaPct < 25 ? 'red' : ovQuotaPct < 60 ? 'amber' : 'green'
+    const ovQuotaReset = ovQuotaActive ? formatRelativeUntil(ovQuotaActive.reset, prefs.lang) : null
+
+    // Middle bento progress: prefer Cachefy weighted cache hit if available, else top model share
+    const cacheHitPct = cachefyPulse?.weightedCacheHitPct ?? null
+    const progressPct =
+      cacheHitPct !== null
+        ? Math.round(cacheHitPct)
+        : topModel && visibleTokensTotal > 0
+          ? Math.round((topModel.visibleTokens / visibleTokensTotal) * 100)
+          : 0
 
     return (
       <div className="overview-stack">
-        {/* Compact 4-Card KPI Strip */}
-        <section className="kpi-grid" aria-label="Summary metrics">
-          <article className="card kpi-card">
-            <div className="kpi-head">
-              <span className="recessed-icon" aria-hidden="true">
-                <Icon d={ICONS.overview} size={15} />
-              </span>
-              <span className="micro-label">{t.overview.kpiTotalTokens}</span>
-            </div>
-            <div className="kpi-body">
-              <strong className="kpi-num serif-num">{formatTokensCompact(visibleTokensTotal, prefs.lang)}</strong>
-              <MiniSparkline values={kpiSparkValues} color={PALETTE.seriesIris} />
-            </div>
-            <div className="kpi-foot">
-              {prevBadge ? (
-                <span className="delta-pill">{prevBadge}</span>
-              ) : (
-                <span className="delta-pill">{t.ranges[rep.range].short}</span>
-              )}
-              <span className="kpi-sub">
-                {visibleMissingBuckets > 0
-                  ? t.overview.deltaMissingWarn(visibleMissingBuckets)
-                  : `${formatTokens(visibleTokensTotal, prefs.lang)} ${t.overview.tokensUnit}`}
-              </span>
-            </div>
-          </article>
+        {/* ROW 1: Admin Dashboard v35 4/4/4 Bento Recolored in Dashboard v14 Ember & Obsidian */}
+        <section className="v35-bento-top" aria-label="Summary metrics">
+          {/* Col 1-4: Stacked Featured Ember Orange Card (Total Tokens) + Secondary White KPI Card */}
+          <div className="v35-col-stack">
+            <article className="card card-ember-hero" style={{ '--i': 0 } as React.CSSProperties}>
+              <div className="card-sheen" aria-hidden="true" />
+              <div className="v35-hero-head">
+                <span>{t.overview.kpiTotalTokens}</span>
+                <span className="v35-hero-badge">{prevBadge ?? t.ranges[rep.range].short}</span>
+              </div>
+              <div className="v35-hero-val">
+                <strong>{formatTokensCompact(visibleTokensTotal, prefs.lang)}</strong>
+                <small>{t.overview.tokensUnit}</small>
+              </div>
+              <div className="v35-hero-foot">
+                <span>
+                  {visibleMissingBuckets > 0
+                    ? t.overview.deltaMissingWarn(visibleMissingBuckets)
+                    : `${formatTokens(visibleTokensTotal, prefs.lang)} ${t.overview.tokensUnit}`}
+                </span>
+                <span>{t.ranges[rep.range].label}</span>
+              </div>
+            </article>
 
-          <article className="card kpi-card">
-            <div className="kpi-head">
-              <span className="recessed-icon" aria-hidden="true">
-                <Icon d={ICONS.projects} size={15} />
-              </span>
-              <span className="micro-label">{t.overview.kpiActiveProjects}</span>
-            </div>
-            <div className="kpi-body">
-              <strong className="kpi-num serif-num">{visibleProjects.length}</strong>
-              <MiniSparkline values={visibleProjects.slice(0, 6).map((p) => p.visibleTokens)} color={PALETTE.seriesViolet} />
-            </div>
-            <div className="kpi-foot">
-              <span className="kpi-sub">{t.overview.kpiProjectsSub(favorites.length)}</span>
-            </div>
-          </article>
+            <article className="card v35-kpi-card" style={{ '--i': 1 } as React.CSSProperties}>
+              <div className="v35-dual-mini">
+                <div>
+                  <span className="micro-label">{t.overview.kpiEvents}</span>
+                  <strong className="v35-big">{formatTokens(visibleEventsTotal, prefs.lang)}</strong>
+                  <span className="v35-muted-sub">{t.overview.kpiEventsSub}</span>
+                </div>
+                <div className="v35-dual-sep" aria-hidden="true" />
+                <div>
+                  <span className="micro-label">{t.overview.kpiActiveProjects}</span>
+                  <strong className="v35-big">{visibleProjects.length}</strong>
+                  <span className="v35-muted-sub">{t.overview.kpiProjectsSub(favorites.length)}</span>
+                </div>
+              </div>
+            </article>
+          </div>
 
-          <article className="card kpi-card">
-            <div className="kpi-head">
-              <span className="recessed-icon" aria-hidden="true">
-                <Icon d={ICONS.records} size={15} />
-              </span>
-              <span className="micro-label">{t.overview.kpiEvents}</span>
+          {/* Col 5-8: Cachefy Pulse & Top Model Card with 56px Animated Striped Progress Bar */}
+          <article className="card v35-growth-card" style={{ '--i': 2 } as React.CSSProperties}>
+            <div className="v35-card-head">
+              <h3>{cacheHitPct !== null ? t.cachefy.metricCacheHit : t.overview.kpiTopModel}</h3>
+              <button type="button" className="btn-line btn-xs" onClick={() => setPage('cachefy')}>
+                <Icon d={ICONS.cachefy} size={13} />
+                {t.cachefy.openCta}
+              </button>
             </div>
-            <div className="kpi-body">
-              <strong className="kpi-num serif-num">{formatTokens(visibleEventsTotal, prefs.lang)}</strong>
-              <MiniSparkline values={kpiEventSparkValues} color={PALETTE.seriesOlive} />
-            </div>
-            <div className="kpi-foot">
-              <span className="kpi-sub">{t.overview.kpiEventsSub}</span>
-            </div>
-          </article>
 
-          <article className="card kpi-card">
-            <div className="kpi-head">
-              <span className="recessed-icon" aria-hidden="true">
-                <Icon d={ICONS.codex} size={15} />
-              </span>
-              <span className="micro-label">{t.overview.kpiTopModel}</span>
-            </div>
-            <div className="kpi-body">
-              <strong className="kpi-model" title={topModel?.model ?? undefined}>
-                {topModel ? topModel.model : '—'}
+            <div className="v35-growth-num">
+              <strong>
+                {cacheHitPct !== null
+                  ? `${cacheHitPct.toFixed(1)}%`
+                  : topModel
+                    ? `${progressPct}%`
+                    : '—'}
               </strong>
+              {cachefyPulse?.overallGrade ? (
+                <span
+                  className="v35-grade-chip"
+                  style={{
+                    color: GRADE_COLORS[cachefyPulse.overallGrade].fg,
+                    background: GRADE_COLORS[cachefyPulse.overallGrade].bg,
+                  }}
+                >
+                  {cachefyPulse.overallGrade} · {Math.round(cachefyPulse.avgHealthScore ?? 0)}/100
+                </span>
+              ) : (
+                <span className="v35-soft-pill">{t.ranges[rep.range].short}</span>
+              )}
             </div>
-            <div className="kpi-foot">
-              <span className="kpi-sub">
-                {topModel
-                  ? `${
-                      visibleTokensTotal > 0 ? Math.round((topModel.visibleTokens / visibleTokensTotal) * 100) : 0
-                    }% · ${formatTokensCompact(topModel.visibleTokens, prefs.lang)}`
-                  : t.overview.kpiNoData}
+
+            <div className="v35-progress-track" aria-hidden="true">
+              <div className="v35-progress-fill" style={{ width: `${Math.max(4, Math.min(100, progressPct))}%` }} />
+            </div>
+
+            <div className="v35-growth-foot">
+              <span className="mono-inline" title={topModel?.model ?? undefined}>
+                {topModel ? `${t.overview.kpiTopModel}: ${topModel.model}` : t.overview.kpiNoData}
               </span>
+              {cachefyPulse && cachefyPulse.totalEstWastedTokens > 0 && (
+                <span style={{ color: 'var(--accent)', fontWeight: 700 }}>
+                  {t.cachefy.estWaste(formatTokensCompact(cachefyPulse.totalEstWastedTokens, prefs.lang))}
+                </span>
+              )}
             </div>
+          </article>
+
+          {/* Col 9-12: 28-Segment Semicircular Arc Gauge (Antigravity Remaining Quota or Cachefy Health) */}
+          <article className="card v35-volume-card" style={{ '--i': 3 } as React.CSSProperties}>
+            {showAntigravity ? (
+              <>
+                <div className="v35-card-head">
+                  <h3>{t.quota.heading}</h3>
+                  <div className="v35-card-head-right">
+                    {rep.mode === 'local' && (
+                      <button
+                        type="button"
+                        className="btn-line btn-xs"
+                        disabled={quotaChecking}
+                        onClick={handleCheckAntigravity}
+                      >
+                        {quotaChecking ? t.quota.checkingButton : t.quota.checkButton}
+                      </button>
+                    )}
+                    <button type="button" className="btn-link" onClick={() => setPage('limits')}>
+                      {t.nav.limits}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="v35-gauge-toggles">
+                  <div className="mini-seg" role="tablist" aria-label="Model pool">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={ovQuotaGroup === 'Gemini Models'}
+                      onClick={() => setOvQuotaGroup('Gemini Models')}
+                    >
+                      Gemini
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={ovQuotaGroup === 'Claude and GPT models'}
+                      onClick={() => setOvQuotaGroup('Claude and GPT models')}
+                    >
+                      Claude/GPT
+                    </button>
+                  </div>
+                  <div className="mini-seg" role="tablist" aria-label="Window">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={ovQuotaWin === '5h'}
+                      onClick={() => setOvQuotaWin('5h')}
+                    >
+                      {t.quota.short5h}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={ovQuotaWin === 'week'}
+                      onClick={() => setOvQuotaWin('week')}
+                    >
+                      {t.quota.shortWeek}
+                    </button>
+                  </div>
+                </div>
+
+                <SegmentedGauge
+                  valuePct={ovQuotaPct}
+                  heroText={ovQuotaPct !== null ? `${ovQuotaPct}%` : '—'}
+                  subText={t.quota.dialCaption}
+                  noteText={
+                    ovQuotaActive?.expired
+                      ? t.quota.expiredBadge
+                      : ovQuotaReset
+                        ? t.quota.resetsIn(ovQuotaReset)
+                        : rep.mode === 'demo'
+                          ? t.quota.subtitleSample
+                          : t.quota.subtitleIdle
+                  }
+                  noteBadge={quotaStale ? t.quota.staleBadge : ovQuotaWin === '5h' ? t.quota.short5h : t.quota.shortWeek}
+                  tone={ovQuotaTone}
+                  ariaLabel={`${t.quota.heading}: ${ovQuotaPct ?? 0}%`}
+                />
+              </>
+            ) : (
+              <>
+                <div className="v35-card-head">
+                  <h3>{t.cachefy.metricHealth}</h3>
+                  <button type="button" className="btn-link" onClick={() => setPage('cachefy')}>
+                    {t.nav.cachefy}
+                  </button>
+                </div>
+                <SegmentedGauge
+                  valuePct={cachefyPulse?.avgHealthScore ?? null}
+                  heroText={cachefyPulse?.overallGrade ? `${cachefyPulse.overallGrade} · ${Math.round(cachefyPulse.avgHealthScore ?? 0)}` : '—'}
+                  subText={t.cachefy.metricHealth}
+                  noteText={
+                    cachefyPulse?.overallGrade
+                      ? t.cachefy.gradeCaptions[cachefyPulse.overallGrade]
+                      : t.cachefy.emptyTitle
+                  }
+                  tone={
+                    cachefyPulse?.overallGrade === 'A'
+                      ? 'green'
+                      : cachefyPulse?.overallGrade === 'B'
+                        ? 'blue'
+                        : cachefyPulse?.overallGrade === 'C'
+                          ? 'amber'
+                          : 'ember'
+                  }
+                  ariaLabel={t.cachefy.metricHealth}
+                />
+              </>
+            )}
           </article>
         </section>
 
-        {/* Main 66% / 34% Row: Millimeter Graph Paper Usage Timeline + SVG Analog Quota Dial */}
-        <div className={showAntigravity ? 'main-split' : 'main-single'}>
+        {/* ROW 2: Admin Dashboard v35 7 / 5 Asymmetric Split (Usage Timeline + Top Projects Frosted Pill List) */}
+        <div className="v35-bento-lower">
           <UsageTimeline
             buckets={rep.buckets}
             granularity={rep.granularity}
@@ -903,24 +1120,54 @@ export function App() {
             onSelectBucket={handleTimelineSelectBucket}
           />
 
-          {showAntigravity && (
-            <QuotaDial
-              sample={rep.mode === 'demo'}
-              items={dialItems}
-              capturedAt={dialCapturedAt}
-              checking={quotaChecking}
-              stale={quotaStale}
-              error={quotaError}
-              codexQuota={rep.quota.codex}
-              lang={prefs.lang}
-              t={t}
-              onCheck={handleCheckAntigravity}
-              onOpenLimits={() => setPage('limits')}
-            />
-          )}
+          <section className="card v35-sessions-card" aria-label={t.overview.topProjectsTitle} style={{ '--i': 4 } as React.CSSProperties}>
+            <header className="v35-card-head">
+              <div>
+                <h2>{t.overview.topProjectsTitle}</h2>
+                <p className="card-sub">{t.ranges[rep.range].label}</p>
+              </div>
+              <button type="button" className="btn-link" onClick={() => setPage('projects')}>
+                {t.overview.allProjects}
+              </button>
+            </header>
+
+            {visibleProjects.length === 0 ? (
+              <div className="empty-well">{t.overview.kpiNoData}</div>
+            ) : (
+              <div className="v35-order-list">
+                {visibleProjects.slice(0, 5).map((p, idx) => {
+                  const share = visibleTokensTotal > 0 ? Math.round((p.visibleTokens / visibleTokensTotal) * 100) : 0
+                  return (
+                    <button
+                      key={p.projectId}
+                      type="button"
+                      className="v35-order-row"
+                      style={{ '--r': idx } as React.CSSProperties}
+                      title={`${p.name} — ${formatTokens(p.visibleTokens, prefs.lang)} ${t.overview.tokensUnit}`}
+                      onClick={() => {
+                        setSelectedProjectId(p.projectId)
+                        setPage('projects')
+                      }}
+                    >
+                      <span className="v35-rank-idx">{String(idx + 1).padStart(2, '0')}</span>
+                      <span className="v35-order-copy">
+                        <strong>{p.name}</strong>
+                        <small>
+                          {t.projects.eventsCount(p.visibleEvents)} · {share}%
+                        </small>
+                      </span>
+                      <span className={`v35-order-pill ${idx === 0 ? 'is-ember' : ''}`}>
+                        {formatTokensCompact(p.visibleTokens, prefs.lang)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </section>
         </div>
 
-        {/* Taped Pastel Real Insight Notes */}
+        {/* Real Insight Notes */}
         <InsightNotes
           report={rep}
           visibleSources={visibleTokenSources}
@@ -931,7 +1178,7 @@ export function App() {
           onAction={handleNoteAction}
         />
 
-        {/* Exploration Row: Breakdown Donut + Top Projects & Spike Attribution */}
+        {/* Exploration Row: Breakdown Donut + Spike Attribution */}
         <div className="two-col-grid">
           <BreakdownDonut
             visibleSources={visibleTokenSources}
@@ -947,129 +1194,70 @@ export function App() {
             }}
           />
 
-          <div className="right-stack">
-            <section className="card" aria-label={t.overview.topProjectsTitle}>
-              <header className="card-head">
-                <div className="card-title-group">
-                  <span className="recessed-icon" aria-hidden="true">
-                    <Icon d={ICONS.projects} size={15} />
-                  </span>
-                  <h2>{t.overview.topProjectsTitle}</h2>
-                </div>
-                <button type="button" className="btn-link" onClick={() => setPage('projects')}>
-                  {t.overview.allProjects}
-                </button>
-              </header>
+          <section className="card spike-card" aria-label={t.overview.spikeCardTitle}>
+            <header className="v35-card-head">
+              <div>
+                <h2>{t.overview.spikeCardTitle}</h2>
+                <p className="card-sub">{t.overview.spikeCardSubtitle}</p>
+              </div>
+            </header>
 
-              {visibleProjects.length === 0 ? (
-                <div className="empty-well">{t.overview.kpiNoData}</div>
-              ) : (
-                <ul className="proj-rank-list">
-                  {visibleProjects.slice(0, 5).map((p) => {
-                    const widthPct = Math.max(4, Math.round((p.visibleTokens / maxProjTok) * 100))
-                    const codexPct = p.visibleTokens > 0 ? (p.bySource.codex / p.visibleTokens) * 100 : 0
-                    const share = visibleTokensTotal > 0 ? Math.round((p.visibleTokens / visibleTokensTotal) * 100) : 0
-                    return (
-                      <li key={p.projectId}>
-                        <button
-                          type="button"
-                          className="proj-rank-row"
-                          title={`${p.name} — ${formatTokens(p.visibleTokens, prefs.lang)} ${t.overview.tokensUnit}`}
-                          onClick={() => {
-                            setSelectedProjectId(p.projectId)
-                            setPage('projects')
-                          }}
-                        >
-                          <div className="proj-rank-top">
-                            <span className="proj-rank-name">{p.name}</span>
-                            <span className="proj-rank-val">
-                              <strong>{formatTokensCompact(p.visibleTokens, prefs.lang)}</strong>
-                              <em>{share}%</em>
-                            </span>
-                          </div>
-                          <div className="proj-rank-track">
-                            <div className="proj-rank-fill" style={{ width: `${widthPct}%` }}>
-                              {selectedTools.codex && p.bySource.codex > 0 && (
-                                <i style={{ width: `${codexPct}%`, background: SOURCE_COLORS.codex }} />
-                              )}
-                              {selectedTools.claude && p.bySource.claude > 0 && (
-                                <i style={{ width: `${100 - codexPct}%`, background: SOURCE_COLORS.claude }} />
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </section>
+            {rep.range === 'all' ? (
+              <p className="card-foot-note">{t.overview.spikeHiddenAll}</p>
+            ) : !rep.attribution || (!rep.attribution.topProject && !rep.attribution.topModel) ? (
+              <p className="card-foot-note">{t.overview.spikeNoChange}</p>
+            ) : (
+              <div className="spike-pair">
+                {rep.attribution.topProject && (
+                  <button
+                    type="button"
+                    className="spike-box"
+                    onClick={() => openRecordsWith({ projectId: rep.attribution!.topProject!.id })}
+                  >
+                    <span className="micro-label">{t.overview.spikeTopProject}</span>
+                    <strong className="spike-name" title={rep.attribution.topProject.label}>
+                      {rep.attribution.topProject.label}
+                    </strong>
+                    <span className="spike-delta">
+                      {rep.attribution.topProject.deltaTokens > 0 ? '+' : ''}
+                      {formatTokensCompact(rep.attribution.topProject.deltaTokens, prefs.lang)}
+                      {rep.attribution.topProject.deltaPct !== null
+                        ? ` (${rep.attribution.topProject.deltaTokens > 0 ? '+' : ''}${rep.attribution.topProject.deltaPct}%)`
+                        : ` · ${t.overview.deltaNew}`}
+                    </span>
+                    <small>
+                      {formatTokensCompact(rep.attribution.topProject.previousTokens, prefs.lang)} →{' '}
+                      {formatTokensCompact(rep.attribution.topProject.currentTokens, prefs.lang)}
+                    </small>
+                  </button>
+                )}
 
-            <section className="card spike-card" aria-label={t.overview.spikeCardTitle}>
-              <header className="card-head">
-                <div>
-                  <h2>{t.overview.spikeCardTitle}</h2>
-                  <p className="card-sub">{t.overview.spikeCardSubtitle}</p>
-                </div>
-              </header>
-
-              {rep.range === 'all' ? (
-                <p className="card-foot-note">{t.overview.spikeHiddenAll}</p>
-              ) : !rep.attribution || (!rep.attribution.topProject && !rep.attribution.topModel) ? (
-                <p className="card-foot-note">{t.overview.spikeNoChange}</p>
-              ) : (
-                <div className="spike-pair">
-                  {rep.attribution.topProject && (
-                    <button
-                      type="button"
-                      className="spike-box"
-                      onClick={() => openRecordsWith({ projectId: rep.attribution!.topProject!.id })}
-                    >
-                      <span className="micro-label">{t.overview.spikeTopProject}</span>
-                      <strong className="spike-name" title={rep.attribution.topProject.label}>
-                        {rep.attribution.topProject.label}
-                      </strong>
-                      <span className="spike-delta">
-                        {rep.attribution.topProject.deltaTokens > 0 ? '+' : ''}
-                        {formatTokensCompact(rep.attribution.topProject.deltaTokens, prefs.lang)}
-                        {rep.attribution.topProject.deltaPct !== null
-                          ? ` (${rep.attribution.topProject.deltaTokens > 0 ? '+' : ''}${rep.attribution.topProject.deltaPct}%)`
-                          : ` · ${t.overview.deltaNew}`}
-                      </span>
-                      <small>
-                        {formatTokensCompact(rep.attribution.topProject.previousTokens, prefs.lang)} →{' '}
-                        {formatTokensCompact(rep.attribution.topProject.currentTokens, prefs.lang)}
-                      </small>
-                    </button>
-                  )}
-
-                  {rep.attribution.topModel && (
-                    <button
-                      type="button"
-                      className="spike-box"
-                      onClick={() => openRecordsWith({ model: rep.attribution!.topModel!.id })}
-                    >
-                      <span className="micro-label">{t.overview.spikeTopModel}</span>
-                      <strong className="spike-name mono-label" title={rep.attribution.topModel.label}>
-                        {rep.attribution.topModel.label}
-                      </strong>
-                      <span className="spike-delta">
-                        {rep.attribution.topModel.deltaTokens > 0 ? '+' : ''}
-                        {formatTokensCompact(rep.attribution.topModel.deltaTokens, prefs.lang)}
-                        {rep.attribution.topModel.deltaPct !== null
-                          ? ` (${rep.attribution.topModel.deltaTokens > 0 ? '+' : ''}${rep.attribution.topModel.deltaPct}%)`
-                          : ` · ${t.overview.deltaNew}`}
-                      </span>
-                      <small>
-                        {formatTokensCompact(rep.attribution.topModel.previousTokens, prefs.lang)} →{' '}
-                        {formatTokensCompact(rep.attribution.topModel.currentTokens, prefs.lang)}
-                      </small>
-                    </button>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
+                {rep.attribution.topModel && (
+                  <button
+                    type="button"
+                    className="spike-box"
+                    onClick={() => openRecordsWith({ model: rep.attribution!.topModel!.id })}
+                  >
+                    <span className="micro-label">{t.overview.spikeTopModel}</span>
+                    <strong className="spike-name mono-label" title={rep.attribution.topModel.label}>
+                      {rep.attribution.topModel.label}
+                    </strong>
+                    <span className="spike-delta">
+                      {rep.attribution.topModel.deltaTokens > 0 ? '+' : ''}
+                      {formatTokensCompact(rep.attribution.topModel.deltaTokens, prefs.lang)}
+                      {rep.attribution.topModel.deltaPct !== null
+                        ? ` (${rep.attribution.topModel.deltaTokens > 0 ? '+' : ''}${rep.attribution.topModel.deltaPct}%)`
+                        : ` · ${t.overview.deltaNew}`}
+                    </span>
+                    <small>
+                      {formatTokensCompact(rep.attribution.topModel.previousTokens, prefs.lang)} →{' '}
+                      {formatTokensCompact(rep.attribution.topModel.currentTokens, prefs.lang)}
+                    </small>
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Secondary Analytics Row: Activity Heatmap + Input/Output/Cache Components */}
@@ -1146,7 +1334,7 @@ export function App() {
                       </span>
                       <small>{t.projects.eventsCount(p.visibleEvents)}</small>
                     </div>
-                    <MiniSparkline values={p.spark} color={PALETTE.seriesIris} />
+                    <MiniSparkline values={p.spark} color={PALETTE.accent} />
                     <strong className="project-item-tok">{formatTokensCompact(p.visibleTokens, prefs.lang)}</strong>
                   </button>
                 )
@@ -1158,7 +1346,7 @@ export function App() {
         <section className="card project-detail-card">
           {cur ? (
             <>
-              <header className="card-head">
+              <header className="v35-card-head">
                 <div>
                   <h2 className="project-detail-title">{cur.name}</h2>
                   <p className="card-sub">
@@ -1180,6 +1368,14 @@ export function App() {
                       {favorites.includes(cur.projectId) ? t.projects.favoriteRemove : t.projects.favoriteAdd}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="btn-line btn-sm"
+                    onClick={() => openCachefyForProject(cur.projectId)}
+                  >
+                    <Icon d={ICONS.cachefy} size={14} />
+                    {t.nav.cachefy}
+                  </button>
                   <button
                     type="button"
                     className="btn-solid btn-sm"
@@ -1246,7 +1442,7 @@ export function App() {
               )}
 
               <div className="project-hero-metric">
-                <strong className="serif-num">{formatTokens(cur.visibleTokens, prefs.lang)}</strong>
+                <strong>{formatTokens(cur.visibleTokens, prefs.lang)}</strong>
                 <span>{t.projects.totalTokens}</span>
               </div>
 
@@ -1280,7 +1476,7 @@ export function App() {
                           </span>
                         </div>
                         <div className="proj-rank-track">
-                          <div className="proj-rank-fill" style={{ width: `${Math.max(3, pct)}%`, background: PALETTE.seriesIris }} />
+                          <div className="proj-rank-fill hatched-fill" style={{ width: `${Math.max(3, pct)}%` }} />
                         </div>
                       </button>
                     </li>
@@ -1298,7 +1494,7 @@ export function App() {
 
   const renderLimits = (rep: Report) => (
     <div className="overview-stack">
-      <div className="main-split">
+      <div className="v35-bento-lower">
         <AntigravityHistory
           mode={rep.mode}
           range={rep.range}
@@ -1343,7 +1539,7 @@ export function App() {
                   {slot.window === '5h' ? t.quota.window5h : t.quota.windowWeek}
                 </span>
               </div>
-              <div className="quota-slot-val serif-num">
+              <div className="quota-slot-val">
                 {found ? `${found.remaining}%` : '—'}
                 <small>{found ? t.quota.remaining : ''}</small>
               </div>
@@ -1353,7 +1549,7 @@ export function App() {
                   style={{
                     width: `${found?.remaining ?? 0}%`,
                     background:
-                      !found ? PALETTE.faint : found.remaining < 25 ? PALETTE.red : found.remaining < 60 ? PALETTE.amberDot : PALETTE.seriesOlive,
+                      !found ? PALETTE.faint : found.remaining < 25 ? PALETTE.red : found.remaining < 60 ? PALETTE.amberDot : PALETTE.green,
                   }}
                 />
               </div>
@@ -1376,7 +1572,7 @@ export function App() {
       </section>
 
       <section className="card" aria-label={t.quota.codexQuotaTitle}>
-        <header className="card-head">
+        <header className="v35-card-head">
           <div>
             <h2>{t.quota.codexQuotaTitle}</h2>
             <p className="card-sub">{t.quota.codexQuotaSubtitle}</p>
@@ -1387,7 +1583,7 @@ export function App() {
             {rep.quota.codex.map((cw) => (
               <article className="quota-slot-inner" key={cw.window}>
                 <strong>Codex · {cw.window}</strong>
-                <div className="quota-slot-val serif-num">
+                <div className="quota-slot-val">
                   {cw.remaining}% <small>{t.quota.remaining}</small>
                 </div>
                 {cw.resetAt && (
@@ -1408,9 +1604,34 @@ export function App() {
   const renderSettings = () => (
     <div className="settings-grid">
       <section className="card">
-        <header className="card-head">
+        <header className="v35-card-head">
           <h2>{t.settings.lookHeading}</h2>
         </header>
+
+        <div className="setting-row">
+          <div>
+            <strong>{t.settings.themeLabel}</strong>
+            <p>{t.settings.themeHint}</p>
+          </div>
+          <div className="mini-seg" role="tablist" aria-label={t.settings.themeLabel}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={prefs.theme === 'light'}
+              onClick={() => setPrefs((p) => ({ ...p, theme: 'light' }))}
+            >
+              Light
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={prefs.theme === 'dark'}
+              onClick={() => setPrefs((p) => ({ ...p, theme: 'dark' }))}
+            >
+              Dark
+            </button>
+          </div>
+        </div>
 
         <div className="setting-row">
           <div>
@@ -1454,21 +1675,6 @@ export function App() {
 
         <div className="setting-row">
           <div>
-            <strong>{t.settings.narrowLabel}</strong>
-            <p>{t.settings.narrowHint}</p>
-          </div>
-          <button
-            type="button"
-            className="toggle-switch"
-            role="switch"
-            aria-checked={prefs.narrow}
-            aria-label={t.settings.narrowLabel}
-            onClick={() => setPrefs((p) => ({ ...p, narrow: !p.narrow }))}
-          />
-        </div>
-
-        <div className="setting-row">
-          <div>
             <strong>{t.settings.animationsLabel}</strong>
             <p>{t.settings.animationsHint}</p>
           </div>
@@ -1500,7 +1706,7 @@ export function App() {
       </section>
 
       <section className="card">
-        <header className="card-head">
+        <header className="v35-card-head">
           <h2>{t.settings.goalHeading}</h2>
         </header>
 
@@ -1565,7 +1771,7 @@ export function App() {
       </section>
 
       <section className="card">
-        <header className="card-head">
+        <header className="v35-card-head">
           <h2>{t.settings.historyHeading}</h2>
         </header>
 
@@ -1618,7 +1824,7 @@ export function App() {
       </section>
 
       <section className="card">
-        <header className="card-head">
+        <header className="v35-card-head">
           <h2>{t.settings.healthHeading}</h2>
           <button type="button" className="btn-line btn-sm" onClick={handleRefresh}>
             {t.settings.healthRescan}
@@ -1639,9 +1845,7 @@ export function App() {
         </div>
         <div className="setting-row">
           <strong>{t.settings.healthCoverage}</strong>
-          <strong>
-            {report ? `${report.summary.activeBuckets} / ${report.summary.totalBuckets}` : '—'}
-          </strong>
+          <strong>{report ? `${report.summary.activeBuckets} / ${report.summary.totalBuckets}` : '—'}</strong>
         </div>
 
         {report?.health.sources.map((src) => (
@@ -1676,398 +1880,335 @@ export function App() {
         ? t.projects.title
         : page === 'records'
           ? t.records.title
-          : page === 'limits'
-            ? t.nav.limits
-            : t.settings.title
+          : page === 'cachefy'
+            ? t.cachefy.title
+            : page === 'limits'
+              ? t.nav.limits
+              : t.settings.title
+
+  const pageSubtitle =
+    page === 'cachefy'
+      ? t.cachefy.subtitle
+      : report
+        ? t.overview.subtitle(
+            t.ranges[report.range].label,
+            formatTokensCompact(visibleTokensTotal, prefs.lang),
+            deltaSubtitleText,
+          )
+        : t.states.loadingBody
 
   return (
-    <div className="desk-shell" data-narrow={prefs.narrow ? '' : undefined}>
+    <div className="v35-stage">
       <a className="skip-link" href="#main-content">
         {t.skipToContent}
       </a>
 
-      {/* Deep Royal Indigo Sidebar Rail (Iris Admin v15 palette, Tokenlark bird emblem) */}
-      <aside className="indigo-sidebar">
-        <div className="rail-rim" aria-hidden="true" />
-
-        <div className="brand-row">
-          <button type="button" className="brand-btn" onClick={() => setPage('overview')} aria-label={t.appName}>
-            <span className="brand-medallion" aria-hidden="true">
-              <svg width="26" height="26" viewBox="0 0 64 64">
+      <div className="v35-board">
+        {/* Admin Dashboard v35 Horizontal Topbar with Sliding Obsidian Tab Pill */}
+        <header className="v35-topbar">
+          <button type="button" className="v35-brand" onClick={() => setPage('overview')} aria-label={t.appName}>
+            <span className="v35-brand-logo" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 64 64">
                 <path
                   fillRule="evenodd"
-                  fill={PALETTE.onCta}
+                  fill="#FFFFFF"
                   d="M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z"
                 />
               </svg>
             </span>
-            <span className="brand-copy">
-              <strong>{t.appName}</strong>
-              <small>{t.tagline}</small>
-            </span>
-          </button>
-        </div>
-
-        <nav className="indigo-nav" aria-label={t.nav.mainNavLabel}>
-          <span className="nav-section-label">{t.nav.workspaceSection}</span>
-          {navItems
-            .filter((n) => n.section === 'workspace')
-            .map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="indigo-nav-btn"
-                aria-current={page === item.id ? 'page' : undefined}
-                onClick={() => setPage(item.id)}
-              >
-                <span className="nav-ico">
-                  <Icon d={item.icon} size={17} />
-                </span>
-                <span className="nav-label">{item.label}</span>
-              </button>
-            ))}
-
-          <span className="nav-section-label">{t.nav.analysisSection}</span>
-          {navItems
-            .filter((n) => n.section === 'analysis')
-            .map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="indigo-nav-btn"
-                aria-current={page === item.id ? 'page' : undefined}
-                onClick={() => setPage(item.id)}
-              >
-                <span className="nav-ico">
-                  <Icon d={item.icon} size={17} />
-                </span>
-                <span className="nav-label">{item.label}</span>
-                {item.badge !== undefined && <em className="nav-badge">{item.badge}</em>}
-              </button>
-            ))}
-
-          <span className="nav-section-label">{t.nav.systemSection}</span>
-          {navItems
-            .filter((n) => n.section === 'system')
-            .map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="indigo-nav-btn"
-                aria-current={page === item.id ? 'page' : undefined}
-                onClick={() => setPage(item.id)}
-              >
-                <span className="nav-ico">
-                  <Icon d={item.icon} size={17} />
-                </span>
-                <span className="nav-label">{item.label}</span>
-              </button>
-            ))}
-        </nav>
-
-        <div className="sidebar-plate">
-          <div className="plate-head">
-            <span className="plate-badge" data-mode={mode}>
-              {prefs.privacy ? t.sidebar.privacyLabel : mode === 'demo' ? t.sidebar.sampleLabel : t.sidebar.liveLabel}
-            </span>
-            <span className="plate-time">
-              {report ? formatLocalTimeOnly(report.generatedAt, prefs.lang) : t.sidebar.notLoaded}
-            </span>
-          </div>
-          {goalInfo ? (
-            <>
-              <div className="plate-metric">
-                <strong>{formatTokensCompact(goalInfo.today, prefs.lang)}</strong>
-                <span> / {formatTokensCompact(goalInfo.target, prefs.lang)}</span>
-              </div>
-              <div className="plate-bar">
-                <i style={{ width: `${Math.min(100, goalInfo.pct)}%` }} />
-              </div>
-            </>
-          ) : (
-            <div className="plate-metric">
-              <strong>
-                {report
-                  ? t.sidebar.sourcesOk(
-                      report.sources.filter((s) => s.status === 'ok').length,
-                      report.sources.length,
-                    )
-                  : t.sidebar.scanLabel}
-              </strong>
-            </div>
-          )}
-        </div>
-
-        <div className="sidebar-foot">
-          <button
-            type="button"
-            className="collapse-btn"
-            onClick={() => setPrefs((p) => ({ ...p, narrow: !p.narrow }))}
-            aria-label={prefs.narrow ? t.nav.expandSidebar : t.nav.collapseSidebar}
-            title="Ctrl+B / ⌘B"
-          >
-            <Icon d={prefs.narrow ? ICONS.expand : ICONS.collapse} size={15} />
-            <span className="collapse-label">{t.nav.collapseSidebar}</span>
+            <span className="v35-brand-name">{t.appName}</span>
           </button>
 
-          <button
-            type="button"
-            className="lang-mini-btn"
-            aria-label={t.controls.languageLabel}
-            onClick={() => setPrefs((p) => ({ ...p, lang: p.lang === 'tr' ? 'en' : 'tr' }))}
-          >
-            {prefs.lang.toUpperCase()}
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Workspace */}
-      <main id="main-content" className="desk-main" tabIndex={-1}>
-        <div className="iris-topbar">
-          <div className="topbar-search">
-            <Icon d={ICONS.search} size={15} className="search-ico" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={searchQuery}
-              onFocus={() => setSearchOpen(true)}
-              onBlur={() => setTimeout(() => setSearchOpen(false), 160)}
-              onChange={(e) => {
-                setSearchQuery(e.target.value)
-                setSearchOpen(true)
-              }}
-              placeholder={t.controls.searchPalettePlaceholder}
-              aria-label={t.controls.searchPalettePlaceholder}
-            />
-            <kbd className="kbd-chip">{t.controls.searchShortcutHint}</kbd>
-
-            {searchOpen && searchQuery.trim() && (
-              <div className="search-dropdown" role="listbox">
-                {searchResults.projects.length === 0 && searchResults.models.length === 0 ? (
-                  <div className="search-empty">{t.records.noMatches}</div>
-                ) : (
-                  <>
-                    {searchResults.projects.map((p) => (
-                      <button
-                        key={p.projectId}
-                        type="button"
-                        className="search-hit"
-                        onMouseDown={() => {
-                          setSearchQuery('')
-                          setSearchOpen(false)
-                          setSelectedProjectId(p.projectId)
-                          setPage('projects')
-                        }}
-                      >
-                        <span className="hit-kind">{t.nav.projects}</span>
-                        <strong>{p.name}</strong>
-                        <em>{formatTokensCompact(p.tokens, prefs.lang)}</em>
-                      </button>
-                    ))}
-                    {searchResults.models.map((m) => (
-                      <button
-                        key={m.model}
-                        type="button"
-                        className="search-hit"
-                        onMouseDown={() => {
-                          setSearchQuery('')
-                          setSearchOpen(false)
-                          openRecordsWith({ model: m.model })
-                        }}
-                      >
-                        <span className="hit-kind">Model</span>
-                        <strong className="mono-label">{m.model}</strong>
-                        <em>{formatTokensCompact(m.tokens, prefs.lang)}</em>
-                      </button>
-                    ))}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="topbar-right">
-            <div className="topbar-stamp">
-              <span>{t.sidebar.scanLabel}</span>
-              <strong>{report ? formatLocalTimeOnly(report.generatedAt, prefs.lang) : '--:--'}</strong>
-            </div>
-
-            <button
-              type="button"
-              className="topbar-circle"
-              data-active={prefs.privacy ? 'true' : undefined}
-              aria-pressed={prefs.privacy}
-              title={prefs.privacy ? t.controls.privacyOn : t.controls.privacyOff}
-              aria-label={prefs.privacy ? t.controls.privacyOn : t.controls.privacyOff}
-              onClick={togglePrivacy}
-            >
-              <Icon d={prefs.privacy ? ICONS.eyeOff : ICONS.eye} size={16} />
-            </button>
-
-            <button
-              type="button"
-              className="topbar-circle"
-              disabled={!report}
-              title={t.controls.shareReport}
-              aria-label={t.controls.shareReport}
-              onClick={() => setShareOpen(true)}
-            >
-              <Icon d={ICONS.share} size={16} />
-            </button>
-
-            <button
-              type="button"
-              className="topbar-circle topbar-cta-circle"
-              disabled={loading || refreshing}
-              title={t.controls.refresh}
-              aria-label={t.controls.refresh}
-              onClick={handleRefresh}
-            >
-              <Icon d={ICONS.refresh} size={16} className={loading || refreshing ? 'spin' : ''} />
-            </button>
-          </div>
-        </div>
-
-        {/* Workspace Header + RangePicker + Single Share Card CTA */}
-        <header className="desk-header">
-          <div className="desk-heading">
-            <h1>{pageHeading}</h1>
-            <p className="desk-sub">
-              {report
-                ? t.overview.subtitle(
-                    t.ranges[report.range].label,
-                    formatTokensCompact(visibleTokensTotal, prefs.lang),
-                    deltaSubtitleText,
-                  )
-                : t.states.loadingBody}
-            </p>
-          </div>
-
-          <div className="desk-actions">
-            {page !== 'settings' && (
-              <RangePicker
-                value={range}
-                customFrom={customFrom}
-                customTo={customTo}
-                onChange={handleRangeChange}
-                t={t}
+          <nav className="v35-tabs" ref={tabsWrapRef} aria-label={t.nav.mainNavLabel}>
+            {tabPill.ready && (
+              <span
+                className="v35-tab-pill"
+                aria-hidden="true"
+                style={{
+                  transform: `translateX(${tabPill.left}px)`,
+                  width: `${tabPill.width}px`,
+                }}
               />
             )}
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  tabRefs.current[item.id] = el
+                }}
+                type="button"
+                className={`v35-tab-btn ${page === item.id ? 'is-active' : ''}`}
+                aria-current={page === item.id ? 'page' : undefined}
+                onClick={() => setPage(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
 
-            <button type="button" className="btn-solid" disabled={!report} onClick={() => setShareOpen(true)}>
-              <Icon d={ICONS.share} size={15} />
-              {t.controls.shareReport}
-            </button>
+          <div className="v35-tools">
+            <div className="topbar-search">
+              <Icon d={ICONS.search} size={14} className="search-ico" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onFocus={() => setSearchOpen(true)}
+                onBlur={() => setTimeout(() => setSearchOpen(false), 160)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value)
+                  setSearchOpen(true)
+                }}
+                placeholder={t.controls.searchPalettePlaceholder}
+                aria-label={t.controls.searchPalettePlaceholder}
+              />
+              <kbd className="kbd-chip">{t.controls.searchShortcutHint}</kbd>
+
+              {searchOpen && searchQuery.trim() && (
+                <div className="search-dropdown" role="listbox">
+                  {searchResults.projects.length === 0 && searchResults.models.length === 0 ? (
+                    <div className="search-empty">{t.records.noMatches}</div>
+                  ) : (
+                    <>
+                      {searchResults.projects.map((p) => (
+                        <button
+                          key={p.projectId}
+                          type="button"
+                          className="search-hit"
+                          onMouseDown={() => {
+                            setSearchQuery('')
+                            setSearchOpen(false)
+                            setSelectedProjectId(p.projectId)
+                            setPage('projects')
+                          }}
+                        >
+                          <span className="hit-kind">{t.nav.projects}</span>
+                          <strong>{p.name}</strong>
+                          <em>{formatTokensCompact(p.tokens, prefs.lang)}</em>
+                        </button>
+                      ))}
+                      {searchResults.models.map((m) => (
+                        <button
+                          key={m.model}
+                          type="button"
+                          className="search-hit"
+                          onMouseDown={() => {
+                            setSearchQuery('')
+                            setSearchOpen(false)
+                            openRecordsWith({ model: m.model })
+                          }}
+                        >
+                          <span className="hit-kind">Model</span>
+                          <strong className="mono-label">{m.model}</strong>
+                          <em>{formatTokensCompact(m.tokens, prefs.lang)}</em>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="v35-tool-pill">
+              <button
+                type="button"
+                className="v35-icon-btn"
+                data-active={prefs.privacy ? 'true' : undefined}
+                aria-pressed={prefs.privacy}
+                title={prefs.privacy ? t.controls.privacyOn : t.controls.privacyOff}
+                aria-label={prefs.privacy ? t.controls.privacyOn : t.controls.privacyOff}
+                onClick={togglePrivacy}
+              >
+                <Icon d={prefs.privacy ? ICONS.eyeOff : ICONS.eye} size={16} />
+              </button>
+
+              <button
+                type="button"
+                className="v35-icon-btn"
+                title={prefs.theme === 'dark' ? t.controls.themeLight : t.controls.themeDark}
+                aria-label={prefs.theme === 'dark' ? t.controls.themeLight : t.controls.themeDark}
+                onClick={() => setPrefs((p) => ({ ...p, theme: p.theme === 'dark' ? 'light' : 'dark' }))}
+              >
+                <Icon d={prefs.theme === 'dark' ? ICONS.sun : ICONS.moon} size={16} />
+              </button>
+
+              <button
+                type="button"
+                className="v35-icon-btn v35-lang-icon"
+                aria-label={t.controls.languageLabel}
+                onClick={() => setPrefs((p) => ({ ...p, lang: p.lang === 'tr' ? 'en' : 'tr' }))}
+              >
+                {prefs.lang.toUpperCase()}
+              </button>
+
+              <button
+                type="button"
+                className="v35-icon-btn"
+                disabled={loading || refreshing}
+                title={t.controls.refresh}
+                aria-label={t.controls.refresh}
+                onClick={handleRefresh}
+              >
+                <Icon d={ICONS.refresh} size={16} className={loading || refreshing ? 'spin' : ''} />
+              </button>
+            </div>
+
+            <div className="v35-mode-pill" data-mode={mode}>
+              <span className="v35-mode-dot" aria-hidden="true" />
+              <strong>{prefs.privacy ? t.sidebar.privacyLabel : mode === 'demo' ? t.sidebar.sampleLabel : t.sidebar.liveLabel}</strong>
+              <small>{report ? formatLocalTimeOnly(report.generatedAt, prefs.lang) : '--:--'}</small>
+            </div>
           </div>
         </header>
 
-        {/* Hero Indigo Demo Banner with Electric Acid-Lime CTA */}
-        {mode === 'demo' && (
-          <div className="banner banner-demo" role="status">
-            <div className="banner-copy">
-              <strong>
-                <Icon d={ICONS.alert} size={16} />
-                {t.banners.demoTitle}
-              </strong>
-              <p>{t.banners.demoBody}</p>
+        {/* Main Workspace */}
+        <main id="main-content" className="v35-main" tabIndex={-1}>
+          {/* Page Title Row (admin-dashboard-v35 .page-title) */}
+          <div className="v35-page-title">
+            <div className="v35-heading-copy">
+              <h1>{pageHeading}</h1>
+              <p>{pageSubtitle}</p>
             </div>
-            <button type="button" className="btn-cta btn-sm" onClick={() => switchMode('local')}>
-              <Icon d={ICONS.arrow} size={15} />
-              {t.controls.useLocal}
-            </button>
-          </div>
-        )}
 
-        {prefs.privacy && (
-          <div className="banner banner-privacy" role="status">
-            <div className="banner-copy">
-              <strong>
-                <Icon d={ICONS.eyeOff} size={16} />
-                {t.banners.privacyTitle}
-              </strong>
-              <p>{t.banners.privacyBody}</p>
-            </div>
-            <button type="button" className="btn-line btn-sm" onClick={togglePrivacy}>
-              {t.controls.privacyDisable}
-            </button>
-          </div>
-        )}
+            <div className="v35-title-actions">
+              {page !== 'settings' && (
+                <RangePicker
+                  value={range}
+                  customFrom={customFrom}
+                  customTo={customTo}
+                  onChange={handleRangeChange}
+                  t={t}
+                />
+              )}
 
-        {goalInfo && goalInfo.pct >= 80 && page !== 'settings' && (
-          <div className="banner banner-goal" role="status">
-            <div className="banner-copy">
-              <strong>{goalInfo.pct >= 100 ? t.banners.goalHit(goalInfo.pct) : t.banners.goalWarn(goalInfo.pct)}</strong>
+              <button type="button" className="btn-cta" disabled={!report} onClick={() => setShareOpen(true)}>
+                <Icon d={ICONS.share} size={15} />
+                {t.controls.shareReport}
+              </button>
             </div>
           </div>
-        )}
 
-        {renderToolBar()}
+          {/* Demo / Privacy / Goal / Partial Status Banners */}
+          {mode === 'demo' && (
+            <div className="banner banner-demo" role="status">
+              <div className="banner-copy">
+                <strong>
+                  <Icon d={ICONS.alert} size={16} />
+                  {t.banners.demoTitle}
+                </strong>
+                <p>{t.banners.demoBody}</p>
+              </div>
+              <button type="button" className="btn-cta btn-sm" onClick={() => switchMode('local')}>
+                <Icon d={ICONS.arrow} size={15} />
+                {t.controls.useLocal}
+              </button>
+            </div>
+          )}
 
-        {report && partialSources.length > 0 && page !== 'settings' && (
-          <div className="banner banner-warn" role="status">
-            <div className="banner-copy">
-              <strong>{t.banners.partialTitle}</strong>
-              <div className="banner-chips">
-                {partialSources.map((s) => (
-                  <span key={s.id} className="status-chip" data-status={s.status}>
-                    {SOURCE_LABELS[s.id]}: {t.statusLabels[s.status]}
-                    {s.skipped > 0 ? ` · ${t.banners.partialSkipped(s.skipped)}` : ''}
-                  </span>
-                ))}
+          {prefs.privacy && (
+            <div className="banner banner-privacy" role="status">
+              <div className="banner-copy">
+                <strong>
+                  <Icon d={ICONS.eyeOff} size={16} />
+                  {t.banners.privacyTitle}
+                </strong>
+                <p>{t.banners.privacyBody}</p>
+              </div>
+              <button type="button" className="btn-line btn-sm" onClick={togglePrivacy}>
+                {t.controls.privacyDisable}
+              </button>
+            </div>
+          )}
+
+          {goalInfo && goalInfo.pct >= 80 && page !== 'settings' && (
+            <div className="banner banner-goal" role="status">
+              <div className="banner-copy">
+                <strong>{goalInfo.pct >= 100 ? t.banners.goalHit(goalInfo.pct) : t.banners.goalWarn(goalInfo.pct)}</strong>
               </div>
             </div>
-            <button type="button" className="btn-line btn-sm" onClick={handleRefresh}>
-              {t.controls.refresh}
-            </button>
-          </div>
-        )}
+          )}
 
-        {page === 'settings' ? (
-          renderSettings()
-        ) : errorKind && !report ? (
-          <section className="card error-state" role="alert">
-            <h2>{t.states.errorTitle}</h2>
-            <p>{errorMessage}</p>
-            <button type="button" className="btn-solid" onClick={handleRefresh}>
-              {t.controls.retry}
-            </button>
-          </section>
-        ) : loading && !report ? (
-          <section className="card loading-state" role="status">
-            <h2>{t.states.loadingTitle}</h2>
-            <p>{t.states.loadingBody}</p>
-          </section>
-        ) : report ? (
-          page === 'overview' ? (
-            renderOverview(report)
-          ) : page === 'projects' ? (
-            renderProjects()
-          ) : page === 'records' ? (
-            <RecordExplorer
-              mode={report.mode}
-              range={report.range}
-              customFrom={customFrom}
-              customTo={customTo}
+          {renderToolBar()}
+
+          {report && partialSources.length > 0 && page !== 'settings' && (
+            <div className="banner banner-warn" role="status">
+              <div className="banner-copy">
+                <strong>{t.banners.partialTitle}</strong>
+                <div className="banner-chips">
+                  {partialSources.map((s) => (
+                    <span key={s.id} className="status-chip" data-status={s.status}>
+                      {SOURCE_LABELS[s.id]}: {t.statusLabels[s.status]}
+                      {s.skipped > 0 ? ` · ${t.banners.partialSkipped(s.skipped)}` : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <button type="button" className="btn-line btn-sm" onClick={handleRefresh}>
+                {t.controls.refresh}
+              </button>
+            </div>
+          )}
+
+          {page === 'settings' ? (
+            renderSettings()
+          ) : page === 'cachefy' ? (
+            <CachefyView
+              key={`${mode}:${prefs.privacy}`}
+              mode={mode}
+              range={range}
               privacy={prefs.privacy}
               visibleSources={visibleTokenSources}
-              projects={report.projects}
-              models={report.models}
-              filters={recordFilters}
-              savedFilters={savedFilters}
+              projectId={cachefyProjectId}
               lang={prefs.lang}
               t={t}
-              onChangeFilters={(patch) => setRecordFilters((f) => ({ ...f, ...patch }))}
-              onResetFilters={() => setRecordFilters(DEFAULT_RECORD_FILTERS)}
-              onSaveFilter={handleSaveFilter}
-              onApplySavedFilter={handleApplySavedFilter}
-              onDeleteSavedFilter={handleDeleteSavedFilter}
+              onClearProject={() => setCachefyProjectId(null)}
             />
-          ) : (
-            renderLimits(report)
-          )
-        ) : null}
-      </main>
+          ) : errorKind && !report ? (
+            <section className="card error-state" role="alert">
+              <h2>{t.states.errorTitle}</h2>
+              <p>{errorMessage}</p>
+              <button type="button" className="btn-solid" onClick={handleRefresh}>
+                {t.controls.retry}
+              </button>
+            </section>
+          ) : loading && !report ? (
+            <section className="card loading-state" role="status">
+              <h2>{t.states.loadingTitle}</h2>
+              <p>{t.states.loadingBody}</p>
+            </section>
+          ) : report ? (
+            page === 'overview' ? (
+              renderOverview(report)
+            ) : page === 'projects' ? (
+              renderProjects()
+            ) : page === 'records' ? (
+              <RecordExplorer
+                mode={report.mode}
+                range={report.range}
+                customFrom={customFrom}
+                customTo={customTo}
+                privacy={prefs.privacy}
+                visibleSources={visibleTokenSources}
+                projects={report.projects}
+                models={report.models}
+                filters={recordFilters}
+                savedFilters={savedFilters}
+                lang={prefs.lang}
+                t={t}
+                onChangeFilters={(patch) => setRecordFilters((f) => ({ ...f, ...patch }))}
+                onResetFilters={() => setRecordFilters(DEFAULT_RECORD_FILTERS)}
+                onSaveFilter={handleSaveFilter}
+                onApplySavedFilter={handleApplySavedFilter}
+                onDeleteSavedFilter={handleDeleteSavedFilter}
+              />
+            ) : (
+              renderLimits(report)
+            )
+          ) : null}
+        </main>
+      </div>
 
+      {/* Responsive Mobile Bottom Bar */}
       <nav className="mobile-bottom-nav" aria-label={t.nav.mainNavLabel}>
         {navItems.map((item) => (
           <button
@@ -2076,7 +2217,7 @@ export function App() {
             aria-current={page === item.id ? 'page' : undefined}
             onClick={() => setPage(item.id)}
           >
-            <Icon d={item.icon} size={18} />
+            <Icon d={item.icon} size={17} />
             <span>{item.label}</span>
           </button>
         ))}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { WeeklyShareSummary } from '../contract.js'
 import { formatLocalDayShort, formatTokens, formatTokensCompact, type Lang, type Messages } from './i18n.js'
 import { PALETTE, SOURCE_COLORS, SOURCE_LABELS } from './themes.js'
@@ -27,42 +28,40 @@ export function renderShareCardPng(weekly: WeeklyShareSummary, lang: Lang, t: Me
     ctx.roundRect(x, y, w, h, r)
   }
 
-  // 1. Iris shell canvas with delicate aurora washes (violet top-left, acid-lime top-right, rose bottom)
-  ctx.fillStyle = PALETTE.page
+  // 1. Swiss neutral shell canvas (#F4F4F4) with subtle Ember Orange radial warmth (dashboard-v14)
+  ctx.fillStyle = PALETTE.shell
   ctx.fillRect(0, 0, W, H)
 
   const glow1 = ctx.createRadialGradient(140, 120, 40, 140, 120, 620)
-  glow1.addColorStop(0, 'rgba(122, 99, 255, 0.24)')
-  glow1.addColorStop(1, 'rgba(122, 99, 255, 0)')
+  glow1.addColorStop(0, 'rgba(239, 101, 55, 0.16)')
+  glow1.addColorStop(1, 'rgba(239, 101, 55, 0)')
   ctx.fillStyle = glow1
   ctx.fillRect(0, 0, W, H)
 
   const glow2 = ctx.createRadialGradient(W - 120, 260, 40, W - 120, 260, 560)
-  glow2.addColorStop(0, 'rgba(200, 238, 60, 0.22)')
-  glow2.addColorStop(1, 'rgba(200, 238, 60, 0)')
+  glow2.addColorStop(0, 'rgba(63, 116, 246, 0.10)')
+  glow2.addColorStop(1, 'rgba(63, 116, 246, 0)')
   ctx.fillStyle = glow2
   ctx.fillRect(0, 0, W, H)
 
-  const glow3 = ctx.createRadialGradient(W * 0.72, H - 140, 30, W * 0.72, H - 140, 520)
-  glow3.addColorStop(0, 'rgba(227, 82, 140, 0.14)')
-  glow3.addColorStop(1, 'rgba(227, 82, 140, 0)')
-  ctx.fillStyle = glow3
-  ctx.fillRect(0, 0, W, H)
-
-  // 2. Royal Indigo Hero Banner (reference --deck-1 -> --deck-2)
+  // 2. Obsidian Hero Banner (#181818)
   const pad = 64
   const bannerGrad = ctx.createLinearGradient(pad, pad, W - pad, pad + 210)
-  bannerGrad.addColorStop(0, PALETTE.deck1)
-  bannerGrad.addColorStop(1, PALETTE.deck2)
+  bannerGrad.addColorStop(0, '#1E1E20')
+  bannerGrad.addColorStop(1, '#141414')
   roundRect(pad, pad, W - pad * 2, 200, 30)
   ctx.fillStyle = bannerGrad
   ctx.fill()
 
-  // Tokenlark acid-lime medallion + dark indigo bird
+  // Tokenlark Ember Orange medallion + white bird
   const bx = pad + 44
   const by = pad + 56
+  const tileGrad = ctx.createLinearGradient(bx, by, bx + 88, by + 88)
+  tileGrad.addColorStop(0, PALETTE.accent2)
+  tileGrad.addColorStop(0.5, PALETTE.accent)
+  tileGrad.addColorStop(1, PALETTE.accentDeep)
   roundRect(bx, by, 88, 88, 24)
-  ctx.fillStyle = PALETTE.cta
+  ctx.fillStyle = tileGrad
   ctx.fill()
   ctx.save()
   ctx.translate(bx, by)
@@ -70,24 +69,24 @@ export function renderShareCardPng(weekly: WeeklyShareSummary, lang: Lang, t: Me
   const bird = new Path2D(
     'M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z',
   )
-  ctx.fillStyle = PALETTE.onCta
+  ctx.fillStyle = '#FFFFFF'
   ctx.fill(bird, 'evenodd')
   ctx.restore()
 
-  ctx.fillStyle = PALETTE.onSolid
-  ctx.font = '700 44px Georgia, serif'
+  ctx.fillStyle = '#FFFFFF'
+  ctx.font = '700 44px "Segoe UI", system-ui, sans-serif'
   ctx.fillText('Tokenlark', bx + 114, by + 44)
-  ctx.fillStyle = PALETTE.lilac2
-  ctx.font = '500 24px "Segoe UI", sans-serif'
+  ctx.fillStyle = '#A1A1AA'
+  ctx.font = '500 24px "Segoe UI", system-ui, sans-serif'
   ctx.fillText(t.share.cardTitle, bx + 114, by + 80)
 
   // SAMPLE DATA stamp for Demo mode
   if (weekly.mode === 'demo') {
     roundRect(W - pad - 256, by + 18, 220, 50, 99)
-    ctx.fillStyle = PALETTE.cta
+    ctx.fillStyle = PALETTE.accent
     ctx.fill()
-    ctx.fillStyle = PALETTE.onCta
-    ctx.font = '700 21px "Segoe UI", sans-serif'
+    ctx.fillStyle = '#FFFFFF'
+    ctx.font = '700 21px "Segoe UI", system-ui, sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText(t.share.sampleWatermark, W - pad - 146, by + 50)
     ctx.textAlign = 'left'
@@ -172,9 +171,9 @@ export function renderShareCardPng(weekly: WeeklyShareSummary, lang: Lang, t: Me
   ctx.fillText('Codex', legendRight - 154, chartY - 16)
 
   roundRect(innerX, chartY, chartW, chartH, 20)
-  ctx.fillStyle = '#FAF9FE'
+  ctx.fillStyle = PALETTE.soft
   ctx.fill()
-  ctx.strokeStyle = PALETTE.line
+  ctx.strokeStyle = PALETTE.line2
   ctx.lineWidth = 1.5
   ctx.stroke()
 
@@ -272,7 +271,7 @@ export function ShareCardModal({ weekly, lang, t, onClose }: ShareCardModalProps
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={t.share.title} onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <header className="modal-head">
@@ -302,6 +301,7 @@ export function ShareCardModal({ weekly, lang, t, onClose }: ShareCardModalProps
           )}
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

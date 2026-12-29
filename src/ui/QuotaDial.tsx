@@ -203,37 +203,37 @@ export function QuotaDial({
         >
           <defs>
             <linearGradient id={`${uid}-bezel`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#F5F4FC" />
-              <stop offset="50%" stopColor="#D3CEE8" />
-              <stop offset="100%" stopColor="#A69FC7" />
+              <stop offset="0%" stopColor="#F5F5F5" />
+              <stop offset="50%" stopColor="#DEDEDE" />
+              <stop offset="100%" stopColor="#B8B8B8" />
             </linearGradient>
             <linearGradient id={`${uid}-inner`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#DFDBEF" />
-              <stop offset="100%" stopColor="#FEFEFF" />
+              <stop offset="0%" stopColor="#E6E6E6" />
+              <stop offset="100%" stopColor="#FFFFFF" />
             </linearGradient>
             <radialGradient id={`${uid}-face`} cx="50%" cy="38%" r="65%">
-              <stop offset="0%" stopColor="#FEFEFF" />
-              <stop offset="78%" stopColor="#F5F3FC" />
-              <stop offset="100%" stopColor="#E7E3F6" />
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="78%" stopColor="#F5F5F5" />
+              <stop offset="100%" stopColor="#EBEBEB" />
             </radialGradient>
             <radialGradient id={`${uid}-hub`} cx="35%" cy="30%" r="70%">
-              <stop offset="0%" stopColor="#ECE9FF" />
-              <stop offset="55%" stopColor="#5A43E6" />
-              <stop offset="100%" stopColor="#221A5C" />
+              <stop offset="0%" stopColor="#F68B5F" />
+              <stop offset="55%" stopColor="#EF6537" />
+              <stop offset="100%" stopColor="#181818" />
             </radialGradient>
             <filter id={`${uid}-shadow`} x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#140E3C" floodOpacity="0.18" />
+              <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#141414" floodOpacity="0.16" />
             </filter>
           </defs>
 
           <circle cx={cx} cy={cy} r="106" fill={`url(#${uid}-bezel)`} filter={`url(#${uid}-shadow)`} />
           <circle cx={cx} cy={cy} r="98" fill={`url(#${uid}-inner)`} />
-          <circle cx={cx} cy={cy} r="94" fill={`url(#${uid}-face)`} stroke={PALETTE.line} strokeWidth="1" />
+          <circle cx={cx} cy={cy} r="94" fill={`url(#${uid}-face)`} stroke={PALETTE.line2} strokeWidth="1" />
 
-          {/* Colored range track: Low (crimson) / Mid (amber) / High (olive-lime) */}
-          <path d={arcPath(cx, cy, 82, 0, 25)} fill="none" stroke="rgba(200, 40, 63, 0.34)" strokeWidth="7" strokeLinecap="round" />
-          <path d={arcPath(cx, cy, 82, 26, 59)} fill="none" stroke="rgba(232, 169, 14, 0.38)" strokeWidth="7" strokeLinecap="round" />
-          <path d={arcPath(cx, cy, 82, 60, 100)} fill="none" stroke="rgba(111, 154, 14, 0.36)" strokeWidth="7" strokeLinecap="round" />
+          {/* Colored range track: Low (red) / Mid (amber) / High (emerald) */}
+          <path d={arcPath(cx, cy, 82, 0, 25)} fill="none" stroke="rgba(229, 72, 77, 0.34)" strokeWidth="7" strokeLinecap="round" />
+          <path d={arcPath(cx, cy, 82, 26, 59)} fill="none" stroke="rgba(240, 180, 0, 0.38)" strokeWidth="7" strokeLinecap="round" />
+          <path d={arcPath(cx, cy, 82, 60, 100)} fill="none" stroke="rgba(35, 161, 91, 0.36)" strokeWidth="7" strokeLinecap="round" />
 
           {remaining !== null && remaining > 0 && (
             <path

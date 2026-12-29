@@ -104,16 +104,16 @@ export function TokenComponentsCard({ components, lang, t }: TokenComponentsCard
 
   const items: { label: string; value: number; color: string }[] = []
   if (components.inputTokens !== null && components.inputTokens > 0) {
-    items.push({ label: t.overview.compInput, value: components.inputTokens, color: PALETTE.seriesIris })
+    items.push({ label: t.overview.compInput, value: components.inputTokens, color: PALETTE.accent })
   }
   if (components.outputTokens !== null && components.outputTokens > 0) {
-    items.push({ label: t.overview.compOutput, value: components.outputTokens, color: PALETTE.seriesOlive })
+    items.push({ label: t.overview.compOutput, value: components.outputTokens, color: PALETTE.green })
   }
   if (components.claudeCacheReadTokens !== null && components.claudeCacheReadTokens > 0) {
-    items.push({ label: `${t.overview.compCacheRead} (Claude)`, value: components.claudeCacheReadTokens, color: PALETTE.seriesRose })
+    items.push({ label: `${t.overview.compCacheRead} (Claude)`, value: components.claudeCacheReadTokens, color: PALETTE.blue })
   }
   if (components.claudeCacheWriteTokens !== null && components.claudeCacheWriteTokens > 0) {
-    items.push({ label: `${t.overview.compCacheWrite} (Claude)`, value: components.claudeCacheWriteTokens, color: PALETTE.seriesIndigo })
+    items.push({ label: `${t.overview.compCacheWrite} (Claude)`, value: components.claudeCacheWriteTokens, color: PALETTE.seriesObsidian })
   }
 
   const totalBar = items.reduce((s, x) => s + x.value, 0)
