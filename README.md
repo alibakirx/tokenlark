@@ -10,7 +10,7 @@ See where your coding agents spend tokens, pinpoint why prompt caches break with
 
 [![Animated Tokenlark v0.5.0 Cachefy launch preview](docs/launch-preview.webp)](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.0)
 
-[**v0.5.0 Release & downloads**](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.0) · [Windows x64 portable EXE](https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/Tokenlark-Windows-x64.exe) · [npm package tarball (.tgz)](https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/tokenlark-0.5.0.tgz)
+[**v0.5.1 Release & downloads**](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.1) · [Windows x64 portable EXE](https://github.com/alibakirx/tokenlark/releases/download/v0.5.1/Tokenlark-Windows-x64.exe) · [npm package tarball (.tgz)](https://github.com/alibakirx/tokenlark/releases/download/v0.5.1/tokenlark-0.5.1.tgz)
 
 The preview above uses synthetic sample data from the v0.5.0 Ember & Obsidian dashboard.
 
@@ -39,14 +39,14 @@ Prompt-cache misses, oversized tool outputs, and retry loops quietly multiply co
 
 ### Windows x64
 
-[Download Tokenlark for Windows (v0.5.0)](https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/Tokenlark-Windows-x64.exe) from [GitHub Releases](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.0) and double-click the file. The portable app includes its runtime. No installer, administrator privileges, or separate Node.js installation are needed. This build is unsigned, so Windows may show a publisher warning. Compare its SHA-256 with `SHA256SUMS.txt` on the release page.
+[Download Tokenlark for Windows (v0.5.1)](https://github.com/alibakirx/tokenlark/releases/download/v0.5.1/Tokenlark-Windows-x64.exe) from [GitHub Releases](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.1) and double-click the file. The portable app includes its runtime. No installer, administrator privileges, or separate Node.js installation are needed. This build is unsigned, so Windows may show a publisher warning. Compare its SHA-256 with `SHA256SUMS.txt` on the release page.
 
 ### Run with npx
 
-With Node.js 20.18+ and npm, run the published v0.5.0 release directly from GitHub in a terminal:
+With Node.js 20.18+ and npm, run the published v0.5.1 release directly from GitHub in a terminal:
 
 ```sh
-npx --package=https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/tokenlark-0.5.0.tgz tokenlark
+npx --package=https://github.com/alibakirx/tokenlark/releases/download/v0.5.1/tokenlark-0.5.1.tgz tokenlark
 ```
 
 The dashboard opens in your default browser on `http://127.0.0.1:4317/`. If port 4317 is busy, Tokenlark automatically binds to a free local port and prints the URL. Keep the terminal open and press Ctrl+C to stop. Flags: `--demo`, `--local`, `--no-open`, `--version`, `--licenses`. On Windows PowerShell, use `npx.cmd`.
