@@ -1,50 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="cover-title cover-desc">
-  <title id="cover-title">Tokenlark v0.4.0</title>
-  <desc id="cover-desc">An indigo cover with a lime logo and a link to the 32-second launch video.</desc>
+  <title id="cover-title">Tokenlark v0.5.0 · Cachefy</title>
+  <desc id="cover-desc">An Obsidian dark cover with Ember Orange accents, Tokenlark bird logo, and Cachefy turn-by-turn context waterfall preview.</desc>
   <defs>
-    <linearGradient id="backdrop" x2="1" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#2d2474"/><stop offset="1" stop-color="#0e0b30"/>
+    <linearGradient id="backdrop" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#17171B"/><stop offset="1" stop-color="#0E0E10"/>
     </linearGradient>
-    <radialGradient id="glow" cx=".82" cy=".30" r=".70">
-      <stop stop-color="#5a43e6" stop-opacity=".35"/><stop offset="1" stop-color="#5a43e6" stop-opacity="0"/>
+    <radialGradient id="glow" cx=".78" cy=".34" r=".62">
+      <stop stop-color="#EF6537" stop-opacity=".36"/><stop offset="1" stop-color="#EF6537" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="area" x2="0" y2="1">
-      <stop stop-color="#5a43e6" stop-opacity=".29"/><stop offset="1" stop-color="#5a43e6" stop-opacity=".04"/>
+    <linearGradient id="ember" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#F68B5F"/><stop offset=".52" stop-color="#EF6537"/><stop offset="1" stop-color="#DC481A"/>
     </linearGradient>
-    <pattern id="back-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#bdb3ff" stroke-opacity=".14"/>
+    <pattern id="back-grid" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M44 0H0V44" fill="none" stroke="#FFFFFF" stroke-opacity=".045"/>
     </pattern>
-    <pattern id="chart-grid" width="30" height="24" patternUnits="userSpaceOnUse">
-      <path d="M30 0H0V24" fill="none" stroke="#dcd8ec" stroke-width="1.5"/>
+    <pattern id="ember-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="10" height="10" fill="#EF6537"/>
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#FFB49A" stroke-width="3" stroke-opacity=".42"/>
     </pattern>
   </defs>
   <rect width="1280" height="640" fill="url(#backdrop)"/>
   <rect width="1280" height="640" fill="url(#glow)"/>
   <rect width="1280" height="640" fill="url(#back-grid)"/>
-  <g transform="translate(76 110) scale(1.125)">
-    <rect width="64" height="64" rx="16" fill="#d7f45f"/>
-    <path fill="#16122f" fill-rule="evenodd" d="M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z"/>
+  <g transform="translate(76 96) scale(1.125)">
+    <rect width="64" height="64" rx="16" fill="url(#ember)"/>
+    <path fill="#FFFFFF" fill-rule="evenodd" d="M8 19Q16 19 21 26V38Q11 32 8 19ZM24 14Q31 15 35 22V42L17 54L24 40ZM38 40V21A8 8 0 0 1 53 17L60 20L53 23Q51 39 38 44V40ZM45 19A2 2 0 1 0 49 19A2 2 0 1 0 45 19Z"/>
   </g>
-  <rect x="164" y="128" width="104" height="36" rx="18" fill="#bdb3ff" fill-opacity=".17" stroke="#bdb3ff" stroke-opacity=".40"/>
-  <text x="216" y="152" fill="#ece9ff" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="17" font-weight="600">v0.4.0</text>
-  <text x="71" y="285" fill="#f5f3ff" font-family="Georgia, serif" font-size="98" font-weight="700" letter-spacing="-5">Tokenlark</text>
-  <text x="76" y="353" fill="#f4f3fa" font-family="Segoe UI, system-ui, sans-serif" font-size="29">Codex and Claude Code tokens</text>
-  <text x="76" y="397" fill="#f4f3fa" font-family="Segoe UI, system-ui, sans-serif" font-size="29">Antigravity quota</text>
-  <g transform="translate(76 454)">
-    <rect width="248" height="56" rx="28" fill="#d7f45f"/>
-    <path d="M24 18l16 10-16 10z" fill="#1b2404"/>
-    <text x="54" y="35" fill="#1b2404" font-family="Segoe UI, system-ui, sans-serif" font-size="20" font-weight="700">Watch the demo</text>
+  <rect x="164" y="114" width="198" height="36" rx="18" fill="#EF6537" fill-opacity=".18" stroke="#EF6537" stroke-opacity=".55"/>
+  <text x="263" y="138" fill="#FFB49A" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="16" font-weight="700">v0.5.0 · Cachefy</text>
+  <text x="72" y="274" fill="#F7F7F8" font-family="Segoe UI, system-ui, sans-serif" font-size="94" font-weight="900" letter-spacing="-4">Tokenlark</text>
+  <text x="76" y="340" fill="#D4D4DC" font-family="Segoe UI, system-ui, sans-serif" font-size="27" font-weight="600">Codex &amp; Claude prompt-cache autopsy</text>
+  <text x="76" y="382" fill="#A1A1AA" font-family="Segoe UI, system-ui, sans-serif" font-size="25">Local usage analytics · Antigravity quota</text>
+  <g transform="translate(76 444)">
+    <rect width="260" height="58" rx="29" fill="url(#ember)"/>
+    <path d="M26 19l16 10-16 10z" fill="#FFFFFF"/>
+    <text x="56" y="36" fill="#FFFFFF" font-family="Segoe UI, system-ui, sans-serif" font-size="20" font-weight="700">Watch launch demo</text>
   </g>
-  <rect x="688" y="173" width="518" height="330" rx="30" fill="#0e0b30" opacity=".42"/>
-  <rect x="676" y="154" width="520" height="330" rx="28" fill="#fefeff" stroke="#bdb3ff" stroke-width="2"/>
-  <text x="707" y="203" fill="#16122f" font-family="Georgia, serif" font-size="27" font-weight="700">Usage timeline</text>
-  <rect x="1045" y="177" width="122" height="32" rx="16" fill="#ece9ff"/>
-  <text x="1106" y="198" fill="#4630c8" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="13" font-weight="700" letter-spacing="1">DEMO DATA</text>
-  <rect x="706" y="228" width="460" height="205" rx="12" fill="#f4f3fa"/>
-  <rect x="706" y="228" width="460" height="205" rx="12" fill="url(#chart-grid)" stroke="#dcd8ec"/>
-  <path d="M719 381 C758 371 778 327 813 340 S864 376 886 354 S933 305 961 330 S1001 352 1018 327 S1058 218 1082 256 S1106 314 1127 300 S1143 266 1151 271 L1151 420H719Z" fill="url(#area)"/>
-  <path d="M719 397C799 386 832 401 881 390S954 394 990 382S1042 389 1081 375S1136 380 1151 366" fill="none" stroke="#6a648a" stroke-width="2.5" stroke-dasharray="7 7"/>
-  <path d="M719 381 C758 371 778 327 813 340 S864 376 886 354 S933 305 961 330 S1001 352 1018 327 S1058 218 1082 256 S1106 314 1127 300 S1143 266 1151 271" fill="none" stroke="#5a43e6" stroke-width="4.5" stroke-linecap="round"/>
-  <circle cx="1151" cy="271" r="8" fill="#d7f45f" stroke="#5a43e6" stroke-width="3"/>
-  <text x="707" y="461" fill="#403a63" font-family="Segoe UI, system-ui, sans-serif" font-size="15">Local usage analytics</text>
+  <rect x="688" y="132" width="516" height="378" rx="30" fill="#000000" opacity=".45"/>
+  <rect x="676" y="120" width="516" height="378" rx="28" fill="#17171B" stroke="#2D2D36" stroke-width="2"/>
+  <text x="708" y="168" fill="#F7F7F8" font-family="Segoe UI, system-ui, sans-serif" font-size="24" font-weight="800">Turn-by-turn context waterfall</text>
+  <rect x="1044" y="142" width="120" height="30" rx="15" fill="#EF6537" fill-opacity=".22" stroke="#EF6537" stroke-opacity=".5"/>
+  <text x="1104" y="162" fill="#FFB49A" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="13" font-weight="700">DEMO DATA</text>
+  <text x="708" y="308" fill="#F7F7F8" font-family="Segoe UI, system-ui, sans-serif" font-size="52" font-weight="900">63.8%</text>
+  <text x="708" y="338" fill="#A1A1AA" font-family="Segoe UI, system-ui, sans-serif" font-size="16">Cache hit · Grade D (48/100)</text>
+  <rect x="708" y="358" width="144" height="30" rx="15" fill="#E5484D" fill-opacity=".2"/>
+  <text x="780" y="378" fill="#FF9AA0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700">-90% break on T3</text>
+  <!-- Waterfall bars -->
+  <rect x="920" y="294" width="44" height="104" rx="10" fill="#23A15B"/>
+  <rect x="920" y="274" width="44" height="18" rx="6" fill="url(#ember-hatch)"/>
+  <rect x="980" y="248" width="44" height="150" rx="10" fill="#23A15B"/>
+  <rect x="980" y="232" width="44" height="14" rx="6" fill="url(#ember-hatch)"/>
+  <rect x="1032" y="200" width="60" height="210" rx="14" fill="#EF6537" fill-opacity=".12" stroke="#EF6537" stroke-width="2"/>
+  <rect x="1040" y="218" width="44" height="174" rx="10" fill="url(#ember-hatch)"/>
+  <rect x="1040" y="394" width="44" height="6" rx="3" fill="#23A15B"/>
+  <rect x="1104" y="238" width="44" height="160" rx="10" fill="#23A15B"/>
+  <rect x="1104" y="220" width="44" height="16" rx="6" fill="url(#ember-hatch)"/>
+  <text x="708" y="458" fill="#A1A1AA" font-family="Segoe UI, system-ui, sans-serif" font-size="15">Idle TTL gap (6m) · 52,400-char tool output · ~27.4K est. wasted</text>
 </svg>

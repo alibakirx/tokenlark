@@ -1,33 +1,52 @@
-[![Tokenlark v0.4.0 — watch the launch demo](docs/cover.png)](#launch-demo)
+[![Tokenlark v0.5.0 · Cachefy — watch the launch demo](docs/cover.png)](#launch-demo)
 
 # Tokenlark
 
-See where your coding agents spend tokens and how much Antigravity quota you have left. Tokenlark runs locally on your computer in English or Turkish, with zero cloud sync, telemetry, or external CDNs.
+See where your coding agents spend tokens, pinpoint why prompt caches break with **Cachefy**, and track how much Antigravity quota you have left. Tokenlark runs locally on your computer in English or Turkish, with Light & Obsidian Dark themes and zero cloud sync, telemetry, or external CDNs.
 
-[Launch demo](#launch-demo) · [Setup](#quick-start) · [Time ranges](#time-ranges) · [Local history & retention](#local-history-and-retention) · [Privacy & project identity](#privacy-and-project-identity) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
+[Launch demo](#launch-demo) · [Cachefy](#cachefy-session-and-prompt-cache-autopsy) · [Setup](#quick-start) · [Time ranges](#time-ranges) · [Local history & retention](#local-history-and-retention) · [Privacy & project identity](#privacy-and-project-identity) · [How counts work](#how-counts-work) · [Contributing](CONTRIBUTING.md)
 
 ## Launch demo
 
-[![Animated Tokenlark v0.4.0 demo preview](docs/launch-preview.webp)](https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/Tokenlark-v0.4.0-Launch-Vertical.mp4)
+[![Animated Tokenlark v0.5.0 Cachefy launch preview](docs/launch-preview.webp)](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.0)
 
-[**Download the full 32-second video (MP4)**](https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/Tokenlark-v0.4.0-Launch-Vertical.mp4) · [v0.4.0 release](https://github.com/alibakirx/tokenlark/releases/tag/v0.4.0)
+[**v0.5.0 Release & downloads**](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.0) · [Windows x64 portable EXE](https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/Tokenlark-Windows-x64.exe) · [npm package tarball (.tgz)](https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/tokenlark-0.5.0.tgz)
 
-The preview shows synthetic data from the v0.4.0 dashboard.
+The preview above uses synthetic sample data from the v0.5.0 Ember & Obsidian dashboard.
 
-![Desktop overview with millimeter graph paper timeline, SVG analog quota dial, and KPI cards (synthetic demo data)](docs/demo.png)
+![Desktop usage overview in v0.5.0 Ember Bento layout showing total tokens, Cachefy hit summary, 28-segment Antigravity quota arc, and usage timeline (synthetic demo data)](docs/demo.png)
+
+## Cachefy · Session and prompt-cache autopsy
+
+Prompt-cache misses, oversized tool outputs, and retry loops quietly multiply coding-agent token bills. **Cachefy** inspects your local Codex and Claude Code JSONL sessions turn by turn without leaving your machine:
+
+![Cachefy session autopsy in Light mode showing estimated wasted tokens, turn-by-turn context waterfall, and idle TTL break details (synthetic demo data)](docs/cachefy.png)
+
+- **Turn-by-turn context waterfall:** Visualizes `Cache read`, `Fresh & write`, and `Output` tokens on every turn so cache breaks (`⚡ -90%`) stand out immediately.
+- **Five local waste detectors:** Flags **idle TTL cache breaks** (`≥ 5m` pauses), **oversized tool outputs**, **model switches mid-session**, **repeated file reads**, and **multi-turn retry/spin loops**.
+- **Session health score (`A–F`, `0–100`):** Summarizes cache efficiency and estimated wasted tokens alongside copy-ready **Fix & save recipes** (such as `/compact` prompts and noisy tool output caps).
+- **Obsidian Dark mode & privacy masking:** Switch themes from the top bar anytime; filenames and project labels mask deterministically (`file-01.ts`, `Project 01`) before sharing.
+
+![Cachefy session autopsy in Obsidian Dark mode with glowing Ember accents and 28-segment health arc (synthetic demo data)](docs/cachefy-dark.png)
+
+- **Shareable Session Health Card (`1080×1350` PNG):** Export any session's grade, cache hit rate, estimated waste, and 4-turn waterfall locally with zero prompts, code, or file paths included. Demo exports carry a `SAMPLE DATA` badge.
+
+<p align="center">
+  <img src="docs/cachefy-card.png" alt="Exported 1080x1350 Cachefy Session Health Card PNG (synthetic demo data)" width="420" />
+</p>
 
 ## Quick start
 
 ### Windows x64
 
-[Download Tokenlark for Windows (v0.4.0)](https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/Tokenlark-Windows-x64.exe) from [GitHub Releases](https://github.com/alibakirx/tokenlark/releases) and double-click the file. The portable app includes its runtime. No installer, administrator privileges, or separate Node.js installation are needed. This build is unsigned, so Windows may show a publisher warning. Compare its SHA-256 with the release checksums.
+[Download Tokenlark for Windows (v0.5.0)](https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/Tokenlark-Windows-x64.exe) from [GitHub Releases](https://github.com/alibakirx/tokenlark/releases/tag/v0.5.0) and double-click the file. The portable app includes its runtime. No installer, administrator privileges, or separate Node.js installation are needed. This build is unsigned, so Windows may show a publisher warning. Compare its SHA-256 with `SHA256SUMS.txt` on the release page.
 
 ### Run with npx
 
-With Node.js 20.18+ and npm, run the published release directly from GitHub in a terminal:
+With Node.js 20.18+ and npm, run the published v0.5.0 release directly from GitHub in a terminal:
 
 ```sh
-npx --package=https://github.com/alibakirx/tokenlark/releases/download/v0.4.0/tokenlark-0.4.0.tgz tokenlark
+npx --package=https://github.com/alibakirx/tokenlark/releases/download/v0.5.0/tokenlark-0.5.0.tgz tokenlark
 ```
 
 The dashboard opens in your default browser on `http://127.0.0.1:4317/`. If port 4317 is busy, Tokenlark automatically binds to a free local port and prints the URL. Keep the terminal open and press Ctrl+C to stop. Flags: `--demo`, `--local`, `--no-open`, `--version`, `--licenses`. On Windows PowerShell, use `npx.cmd`.
@@ -46,7 +65,7 @@ npm start
 
 On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
-1. **Explore the sample report.** The first visit opens in Demo mode with synthetic data. Test **1h / 24h / Today / 7d / 1mo / All / Custom**, click a peak slice on the timeline to inspect records, or open **Share card** for a 1080×1350 PNG summary.
+1. **Explore the sample report.** The first visit opens in Demo mode with synthetic data. Test **1h / 24h / Today / 7d / 1mo / All / Custom**, jump into **Cachefy** to inspect turn-by-turn cache breaks, click a peak slice on the timeline to inspect records, or export a **1080×1350 PNG** card.
 2. **Switch to your own data.** Select **Show my usage** (`Kullanımımı göster`) or open `/?mode=local`. Your original log files are never modified. The browser remembers your chosen mode. Reopen Demo mode anytime via **Settings → Open demo** (`Demoyu aç`) or `/?mode=demo`.
 3. **Choose active tools.** Toggle **Codex**, **Claude**, and **Antigravity** independently. Selecting Antigravity alone focuses the dashboard on quota gauges and history without fabricating zero-token charts.
 4. **Drill down and export.** Click any timeline slice, insight note, breakdown slice, or heatmap cell to jump straight into **Records** with matching filters, switch between **Events** and **Summary**, and download a filtered **CSV** covering every matching record.
@@ -70,7 +89,7 @@ Tokenlark uses a single consistent report timestamp (`generatedAt`), stores even
 
 ## Antigravity quota & limits
 
-![Antigravity analog quota dial, four model pool windows, and quota history with reset line (synthetic demo data)](docs/quota.png)
+![Antigravity 28-segment quota arc, four model pool windows, and quota history with reset line (synthetic demo data)](docs/quota.png)
 
 With the Antigravity CLI (`agy`) installed and signed in, select **Take first reading** / **Refresh quota** on Overview or Limits. This runs `agy usage --json` on demand and may contact Google. Demo mode never invokes the CLI.
 
@@ -89,7 +108,9 @@ With the Antigravity CLI (`agy`) installed and signed in, select **Take first re
 - **Server-side pagination:** Choose `25`, `50`, or `100` rows per page without loading massive JSON payloads for All time.
 - **Full filtered CSV:** Downloading CSV exports **all** matching filtered records (not only the current page) and neutralizes spreadsheet formula prefixes (`=`, `+`, `-`, `@`).
 
-![Responsive mobile layout showing range selector, KPI cards, and bottom navigation (synthetic demo data)](docs/mobile.png)
+<p align="center">
+  <img src="docs/mobile.png" alt="Responsive mobile layout showing Cachefy summary and bottom navigation (synthetic demo data)" width="340" />
+</p>
 
 ## Local history and retention
 
@@ -108,8 +129,8 @@ Only numeric token metrics, UTC timestamps, safe folder basenames, hashed projec
 
 - **Real folder names without path leaks:** In Local mode, Tokenlark displays the full workspace folder name (for example `C:\Dev\Client A\Tokenlark Dashboard` → **Tokenlark Dashboard**). Parent directories are stripped and hashed into a stable opaque `projectId`.
 - **Same-name folders stay distinct:** Two different paths sharing the same folder name (e.g. `C:\Work\api` and `/Users/dev/personal/api`) are never merged; each keeps its own ID and receives a short stable discriminator (`api (#...)`). You can assign local display labels on the **Projects** page.
-- **Privacy mode (eye icon in the top bar):** Masks all real folder names, custom labels, saved filter names, search suggestions, charts, tooltips, API payloads, and CSV exports to deterministic aliases (`Project 01`, `Project 02`, ...).
-- **Shareable weekly PNG card:** Generates a local `1080×1350` PNG with totals, 7-day bars, and tool split while keeping project names, paths, and account data hidden. Demo exports carry a `SAMPLE DATA` badge.
+- **Privacy mode (eye icon in the top bar):** Masks all real folder names, custom labels, Cachefy file targets (`file-01.ts`), saved filter names, search suggestions, charts, tooltips, API payloads, and CSV exports to deterministic aliases (`Project 01`, `Project 02`, ...).
+- **Shareable PNG cards:** Generate both a **Weekly summary card** and a **Cachefy Session Health Card** (`1080×1350` PNG) locally while keeping project names, paths, and account data hidden. Demo exports carry a `SAMPLE DATA` badge.
 
 ## How counts work
 
