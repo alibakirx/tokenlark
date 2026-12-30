@@ -293,6 +293,8 @@ html[data-still] *::after {
    Horizontal 3-Column Topbar with Sliding Obsidian Tab Pill (v35 + v14)
    ========================================================================== */
 .v35-topbar {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -478,6 +480,69 @@ html[data-still] *::after {
 .v35-icon-btn:active { transform: scale(0.92); }
 .v35-icon-btn[data-active='true'] { background: var(--solid); color: var(--on-solid); }
 .v35-lang-icon { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; }
+
+.support-menu {
+  position: relative;
+  flex: none;
+}
+
+.support-trigger {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--accent-deep);
+}
+
+.support-trigger:hover,
+.support-trigger[aria-expanded='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.support-panel {
+  position: absolute;
+  z-index: 70;
+  inset-block-start: calc(100% + 10px);
+  inset-inline-start: 0;
+  width: 280px;
+  padding: 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-pop);
+}
+
+.support-panel p {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.support-panel a + p { margin-top: 14px; }
+
+.support-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.support-link:hover { background: var(--soft); }
+
+.support-coffee {
+  border-color: transparent;
+  background: #ffdd00;
+  color: #181818;
+}
+
+.support-coffee:hover { background: #f4cd00; }
 
 .v35-mode-pill {
   display: inline-flex;
@@ -2074,10 +2139,18 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
 /* ==========================================================================
    Responsive Breakpoints (exact admin-dashboard-v35 rhythm)
    ========================================================================== */
-@media (max-width: 1180px) {
-  .v35-stage { padding: 14px 16px 28px; }
+@media (min-width: 1401px) and (max-width: 1500px) {
+  .v35-tab-btn { padding-inline: 14px; }
+  .topbar-search:focus-within { width: 224px; }
+}
+
+@media (max-width: 1400px) {
   .v35-topbar { grid-template-columns: 1fr auto; }
   .v35-tabs { grid-column: 1 / -1; order: 3; justify-self: start; overflow-x: auto; max-width: 100%; }
+}
+
+@media (max-width: 1180px) {
+  .v35-stage { padding: 14px 16px 28px; }
   .topbar-search { width: 178px; }
   .quota-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2124,6 +2197,11 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
   .topbar-search { display: none; }
   .v35-mode-pill { display: none; }
   .v35-icon-btn { width: 32px; height: 32px; }
+  .support-menu { position: static; }
+  .support-panel {
+    inset-inline: auto 0;
+    width: min(280px, 100%);
+  }
   .v35-main, .card, .overview-stack, .cachefy-stack { min-width: 0; max-width: 100%; }
   .card { padding: 16px; border-radius: 20px; }
   .v35-page-title { flex-direction: column; align-items: stretch; gap: 12px; }
@@ -2173,4 +2251,11 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
     opacity: 1;
     color: var(--accent-2);
   }
+}
+
+@media (max-width: 360px) {
+  .v35-tools { gap: 6px; }
+  .v35-tool-pill { gap: 0; }
+  .v35-icon-btn { width: 30px; }
+  .v35-brand-name { font-size: 17px; }
 }

@@ -18,6 +18,12 @@ export interface Messages {
   appName: string
   tagline: string
   skipToContent: string
+  support: {
+    label: string
+    starPrompt: string
+    starAction: string
+    coffeePrompt: string
+  }
   nav: {
     workspaceSection: string
     analysisSection: string
@@ -379,6 +385,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     appName: 'Tokenlark',
     tagline: 'LOCAL USAGE DESK',
     skipToContent: 'Skip to main content',
+    support: {
+      label: 'Support Tokenlark',
+      starPrompt: 'Found Tokenlark useful?',
+      starAction: 'Star on GitHub',
+      coffeePrompt: 'Help keep Tokenlark going.',
+    },
     nav: {
       workspaceSection: 'WORKSPACE',
       analysisSection: 'EXPLORATION',
@@ -820,6 +832,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     appName: 'Tokenlark',
     tagline: 'YEREL KULLANIM MASASI',
     skipToContent: 'Ana içeriğe geç',
+    support: {
+      label: 'Tokenlark’ı destekle',
+      starPrompt: 'Tokenlark işine yaradı mı?',
+      starAction: 'GitHub’da yıldızla',
+      coffeePrompt: 'Projenin devamına destek olmak ister misin?',
+    },
     nav: {
       workspaceSection: 'ÇALIŞMA ALANI',
       analysisSection: 'İNCELEME',

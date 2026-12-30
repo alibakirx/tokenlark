@@ -32,6 +32,7 @@ import { RangePicker } from './RangePicker.js'
 import { RecordExplorer, type RecordsFilterState } from './RecordExplorer.js'
 import { SegmentedGauge } from './SegmentedGauge.js'
 import { ShareCardModal } from './ShareCardModal.js'
+import { SupportMenu } from './SupportMenu.js'
 import {
   ALL_TOOLS,
   GRADE_COLORS,
@@ -1947,6 +1948,7 @@ export function App() {
           </nav>
 
           <div className="v35-tools">
+            <SupportMenu text={t.support} />
             <div className="topbar-search">
               <Icon d={ICONS.search} size={14} className="search-ico" />
               <input
